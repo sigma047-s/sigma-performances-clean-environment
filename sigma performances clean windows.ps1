@@ -467,75 +467,129 @@ Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'H
 # -----------------------------------------------------------------------------
 # [NEW-1] Hide the "All apps" section / button from Start
 # -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Hiding All Apps section..." -PercentComplete 42
+Write-SubProgress -Activity "Start Cleanup" -Status "Hiding All Apps section..." -PercentComplete 40
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideAllAppsSection' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideAllAppsList'     -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuAllPrograms'  -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuMorePrograms' -Value 1
 
 # -----------------------------------------------------------------------------
-# [NEW-2] Stop the Microsoft Account / SettingSync from restoring the pins
+# [NEW-2] Clear any ConfigureStartPins policy that could re-apply pins
 # -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling Start layout cloud sync..." -PercentComplete 52
+Write-SubProgress -Activity "Start Cleanup" -Status "Clearing ConfigureStartPins policy..." -PercentComplete 48
 
-# Per-user: turn off StartLayout sync group
+Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'ConfigureStartPins'
+Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'ConfigureStartPinsJson'
+Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'StartLayout_ProviderSet'
+
+try {
+    if (-not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer')) {
+        New-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Force | Out-Null
+    }
+} catch { Add-ErrLog "Explorer policy key : $($_.Exception.Message)" }
+
+# -----------------------------------------------------------------------------
+# [NEW-3] Stop Settings Sync from restoring the Start layout
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "Start Cleanup" -Status "Disabling Start layout cloud sync..." -PercentComplete 56
+
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SettingSync\Groups\StartLayout' -Name 'Enabled' -Value 0
 
-# Computer: force-disable all setting sync + Start layout specifically
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' -Name 'DisableSettingSync'            -Value 2
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' -Name 'DisableSettingSyncUserOverride' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' -Name 'DisableStartLayoutSync'         -Value 2
 
-# Stop Windows Backup (Microsoft Account "Remember my preferences") from re-applying pins
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name 'DisableCloudOptimizedContent'       -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name 'DisableConsumerAccountStateContent' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name 'DisableWindowsConsumerFeatures'     -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsBackup' -Name 'DisableRestore' -Value 1
 
 # -----------------------------------------------------------------------------
-# [NEW-3] Unpin ALL pinned Start menu apps — robust retry loop
+# [NEW-4] Unpin EVERY pinned app via the Shell "Unpin from Start" verb
 # -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Unpinning all pinned Start menu apps..." -PercentComplete 65
+Write-SubProgress -Activity "Start Cleanup" -Status "Unpinning all pinned Start menu apps..." -PercentComplete 68
 
-$startPkgDir     = "$env:LOCALAPPDATA\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState"
-$startBinNames   = @('start2.bin','start.bin','startmenu.bin')
+$shell = $null
+try {
+    $shell = New-Object -ComObject Shell.Application
 
-for ($attempt = 1; $attempt -le 5; $attempt++) {
-    # Kill StartMenuExperienceHost and let it fully exit before touching its file
-    Stop-ProcessByName -Names @('StartMenuExperienceHost')
-    Start-Sleep -Milliseconds 1000
+    # Namespace GUID for the Start menu pinned items
+    $startPinsNamespace = 'shell:::{4234d49b-0245-4df3-b780-3893943456e1}'
+    $startFolder = $shell.Namespace($startPinsNamespace)
 
-    $anyLeft = $false
+    if ($null -eq $startFolder) {
+        Add-ErrLog "Start pins namespace not available: $startPinsNamespace"
+    } else {
+        $unpinnedCount = 0
+        $failedCount   = 0
 
-    # Delete the known layout files
-    foreach ($name in $startBinNames) {
-        $full = Join-Path $startPkgDir $name
-        if (Test-Path $full) {
+        $items = @($startFolder.Items())
+        Write-ResultInfo "Found $($items.Count) pinned Start item(s) to unpin."
+
+        foreach ($item in $items) {
             try {
-                Remove-Item -Path $full -Force -ErrorAction Stop
+                $unpinVerb = $item.Verbs() | Where-Object {
+                    $_.Name.Replace('&','') -match 'Unpin from Start'
+                } | Select-Object -First 1
+
+                if ($unpinVerb) {
+                    $unpinVerb.DoIt()
+                    Start-Sleep -Milliseconds 150
+                    $unpinnedCount++
+                } else {
+                    Add-ErrLog "No 'Unpin from Start' verb for item: $($item.Name)"
+                    $failedCount++
+                }
             } catch {
-                Add-ErrLog "Start layout ($full) attempt $attempt : $($_.Exception.Message)"
-                $anyLeft = $true
+                Add-ErrLog "Unpin failed for $($item.Name): $($_.Exception.Message)"
+                $failedCount++
             }
         }
-    }
 
-    # Sweep any other start*.bin (unexpected names / future builds)
-    Get-ChildItem -Path $startPkgDir -Filter 'start*.bin' -ErrorAction SilentlyContinue | ForEach-Object {
-        try { Remove-Item -Path $_.FullName -Force -ErrorAction Stop }
-        catch { Add-ErrLog "Start layout ($($_.FullName)) : $($_.Exception.Message)"; $anyLeft = $true }
+        Write-ResultOK "Unpinned $unpinnedCount item(s). Failed: $failedCount."
     }
-
-    # Verify
-    $stillThere = @(Get-ChildItem -Path $startPkgDir -Filter 'start*.bin' -ErrorAction SilentlyContinue)
-    if ($stillThere.Count -eq 0) { break }
-    Start-Sleep -Milliseconds 400
+} catch {
+    Add-ErrLog "Shell.Application unpin error: $($_.Exception.Message)"
+} finally {
+    if ($shell) {
+        [System.Runtime.Interopservices.Marshal]::ReleaseComObject($shell) | Out-Null
+    }
 }
 
 # -----------------------------------------------------------------------------
-# [NEW-4] Clear legacy / per-user registry stores for pinned apps
+# [NEW-5] Delete start2.bin as a final cleanup (after unpinning)
 # -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Clearing legacy pinned-app registry..." -PercentComplete 78
+Write-SubProgress -Activity "Start Cleanup" -Status "Removing Start layout binary..." -PercentComplete 82
+
+Stop-ProcessByName -Names @('StartMenuExperienceHost')
+Start-Sleep -Milliseconds 800
+
+$startPkgDir   = "$env:LOCALAPPDATA\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState"
+$startBinNames = @('start2.bin','start.bin','startmenu.bin')
+
+for ($attempt = 1; $attempt -le 3; $attempt++) {
+    foreach ($name in $startBinNames) {
+        $full = Join-Path $startPkgDir $name
+        if (Test-Path $full) {
+            try { Remove-Item -Path $full -Force -ErrorAction Stop }
+            catch { Add-ErrLog "Start layout ($full) attempt $attempt : $($_.Exception.Message)" }
+        }
+    }
+
+    Get-ChildItem -Path $startPkgDir -Filter 'start*.bin' -ErrorAction SilentlyContinue | ForEach-Object {
+        try { Remove-Item -Path $_.FullName -Force -ErrorAction Stop }
+        catch { Add-ErrLog "Start layout ($($_.FullName)) : $($_.Exception.Message)" }
+    }
+
+    $stillThere = @(Get-ChildItem -Path $startPkgDir -Filter 'start*.bin' -ErrorAction SilentlyContinue)
+    if ($stillThere.Count -eq 0) { break }
+    Start-Sleep -Milliseconds 500
+}
+
+# -----------------------------------------------------------------------------
+# [NEW-6] Clear legacy registry stores for pinned apps
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "Start Cleanup" -Status "Clearing legacy pinned-app registry..." -PercentComplete 90
 
 $pinRegPaths = @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start\PinnedApps',
@@ -545,10 +599,6 @@ $pinRegPaths = @(
 )
 foreach ($pp in $pinRegPaths) { Remove-RegKey -Path $pp }
 
-# -----------------------------------------------------------------------------
-# [NEW-5] Clear the CloudStore Start-tile cache (Win 10 leftover, harmless on Win 11)
-# -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Clearing legacy pinned tile cache..." -PercentComplete 88
 try {
     $tilesRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount'
     if (Test-Path $tilesRoot) {
