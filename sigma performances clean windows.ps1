@@ -5,7 +5,7 @@
 # -----------------------------------------------------------------------------
 # Order:
 #   1. Taskbar Cleanup          (badges, notifications, widgets, Chat/Copilot, tray)
-#   2. Start Menu Cleanup       (pins, recommendations, layout)
+#   2. Start Menu Cleanup       (pins, recommendations, layout, All apps)
 #   3. File Explorer Cleanup    (Home clutter, Quick Access, nav pane, panes)
 #   4. Notification & Suggest.  (banners, lock screen, tips, Settings ads)
 #   5. AI Removal               (Copilot, Recall, Edge/Chrome/Brave/Firefox AI)
@@ -18,7 +18,7 @@ $script:CurrentStep = 0
 $script:ScriptStart = Get-Date
 
 # =============================================================================
-# VISUAL ENGINE  —  presentation only, zero logic impact
+# VISUAL ENGINE — presentation only, zero logic impact
 # =============================================================================
 
 $script:ActualTermWidth = 100
@@ -145,9 +145,9 @@ function Write-Panel {
     $innerW = $outerW - 2
     $leftMargin = [Math]::Max(2, [Math]::Floor(($script:ActualTermWidth - $outerW) / 2))
     $indent = " " * $leftMargin
-    $top = "╭" + ("─" * $innerW) + "╮"
+    $top = "┌" + ("─" * $innerW) + "┐"
     $div = "├" + ("─" * $innerW) + "┤"
-    $bot = "╰" + ("─" * $innerW) + "╯"
+    $bot = "└" + ("─" * $innerW) + "┘"
     Write-Host ""
     Write-GradientLine -Text $top -StartColor $AccentColor -EndColor $script:Color.ACCENT -Indent $indent
     if ($Title) {
@@ -181,19 +181,19 @@ function Write-StepBanner {
 }
 
 function Write-ResultOK   { param([string]$Msg) Write-RGB "    ✓  " $script:Color.OK   -NoNewline; Write-RGB $Msg $script:Color.TITLE }
-function Write-ResultInfo { param([string]$Msg) Write-RGB "    ℹ  " $script:Color.INFO -NoNewline; Write-RGB $Msg $script:Color.GRAY }
+function Write-ResultInfo { param([string]$Msg) Write-RGB "    ╡  " $script:Color.INFO -NoNewline; Write-RGB $Msg $script:Color.GRAY }
 function Write-ResultWarn { param([string]$Msg) Write-RGB "    ⚠  " $script:Color.WARN -NoNewline; Write-RGB $Msg $script:Color.WARN }
 function Write-ResultSkip { param([string]$Msg) Write-RGB "    »  " $script:Color.WARN -NoNewline; Write-RGB $Msg $script:Color.WARN }
 function Write-ResultFail { param([string]$Msg) Write-RGB "    ✗  " $script:Color.FAIL -NoNewline; Write-RGB $Msg $script:Color.FAIL }
 
 function Show-Splash {
     $logo = @(
-        '███████╗██╗ ██████╗ ███╗   ███╗ █████╗ ',
+        '██████╗██╗ ██████╗ ███╗   ███╗ █████╗ ',
         '██╔════╝██║██╔════╝ ████╗ ████║██╔══██╗',
-        '███████╗██║██║  ███╗██╔████╔██║███████║',
-        '╚════██║██║██║   ██║██║╚██╔╝██║██╔══██║',
-        '███████║██║╚██████╔╝██║ ╚═╝ ██║██║  ██║',
-        '╚══════╝╚═╝ ╚═════╝ ╚═╝     ╚═╝╚═╝  ╚═╝'
+        '██████╗ ██║██║  ███╗██╔████╔██║███████║',
+        '╚════██╗██║██║   ██║██║╚██╔╝██║██╔══██║',
+        '██████╔╝██║╚██████╔╝██║ ╚═╝ ██║██║  ██║',
+        '╚═════╝ ╚═╝ ╚═════╝ ╚═╝     ╚═╝╚═╝  ╚═╝'
     )
     $lineCount = $logo.Count
     Write-Host ""
@@ -255,7 +255,7 @@ function Show-BootSequence {
     )
     foreach ($item in $items) {
         Write-Host "    " -NoNewline
-        Write-Host "›" -ForegroundColor Cyan -NoNewline
+        Write-Host "▸" -ForegroundColor Cyan -NoNewline
         Write-Host " $($item[0])" -NoNewline -ForegroundColor DarkGray
         Start-Sleep -Milliseconds 160
         Write-Host "   " -NoNewline
@@ -324,7 +324,6 @@ function Remove-RegKey {
     } catch { Add-ErrLog "RemoveKey($Path) : $($_.Exception.Message)" }
 }
 
-# [NEW] Force-stop a service and set it to Disabled via sc.exe
 function Stop-AndDisableService {
     param([string]$Name)
     try {
@@ -339,7 +338,6 @@ function Stop-AndDisableService {
     }
 }
 
-# [NEW] Force-kill one or more processes by name
 function Stop-ProcessByName {
     param([string[]]$Names)
     foreach ($n in $Names) {
@@ -368,7 +366,7 @@ Show-BootSequence
 
 Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
     "  01   Taskbar Cleanup          →  badges, notifications, widgets, Chat/Copilot, tray"
-    "  02   Start Menu Cleanup       →  pins, recommendations, layout"
+    "  02   Start Menu Cleanup       →  pins, recommendations, layout, All apps"
     "  03   File Explorer Cleanup    →  Home clutter, Quick Access, nav pane, panes"
     "  04   Notification & Suggestions → banners, lock screen, tips, Settings ads"
     "  05   AI Removal               →  Copilot, Recall, Edge/Chrome/Brave/Firefox AI"
@@ -426,7 +424,6 @@ try {
     }
 } catch { Add-ErrLog "TrayNotify : $($_.Exception.Message)" }
 
-# [NEW] Stop AI workload processes early to free memory during taskbar step
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Stopping AI workload processes..." -PercentComplete 85
 Stop-ProcessByName -Names @('WorkloadsSessionHost','WorkloadsSessionManager')
 
@@ -447,31 +444,70 @@ Initialize-ErrorLog
 Write-OverallProgress -Status "Start Menu Cleanup" -SubPercent 0
 Write-StepBanner -Step 2 -Total 5 -Title "Start Menu Cleanup"
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recently added apps..." -PercentComplete 15
+Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recently added apps..." -PercentComplete 10
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackProgs' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecentApps' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recommended files & tips..." -PercentComplete 35
+Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recommended files & tips..." -PercentComplete 22
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_IrisRecommendations' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecommendedFiles' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecommendations' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowTips' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recent items in Start/Jump Lists/Explorer..." -PercentComplete 55
+Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recent items in Start/Jump Lists/Explorer..." -PercentComplete 35
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackDocs' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackFiles' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackFolders' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackKnownFolders' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Setting Start layout to More pins..." -PercentComplete 75
+Write-SubProgress -Activity "Start Cleanup" -Status "Setting Start layout to More pins..." -PercentComplete 45
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'Layout' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideRecommendedSection' -Value 1
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Unpinning default pinned apps..." -PercentComplete 90
+# [NEW] Hide the "All apps" section / button from Start
+Write-SubProgress -Activity "Start Cleanup" -Status "Hiding All Apps section..." -PercentComplete 55
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideAllAppsSection' -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideAllAppsList'     -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuAllPrograms'  -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuMorePrograms' -Value 1
+
+# [NEW] Unpin ALL pinned Start menu apps (delete the Start layout binary)
+Write-SubProgress -Activity "Start Cleanup" -Status "Unpinning all pinned Start menu apps..." -PercentComplete 70
+
+# Kill StartMenuExperienceHost so the layout file can be safely deleted
+Stop-ProcessByName -Names @('StartMenuExperienceHost')
+Start-Sleep -Milliseconds 500
+
+# Windows 11 layout files — deleting them resets the Start menu to zero pins
+# (recreated empty on next sign-in / reboot)
+$startLayoutFiles = @(
+    "$env:LOCALAPPDATA\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\start2.bin",
+    "$env:LOCALAPPDATA\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\start.bin",
+    "$env:LOCALAPPDATA\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\startmenu.bin"
+)
+foreach ($p in $startLayoutFiles) {
+    try {
+        if (Test-Path $p) { Remove-Item -Path $p -Force -ErrorAction Stop }
+    } catch { Add-ErrLog "Start layout ($p) : $($_.Exception.Message)" }
+}
+
+# Clear legacy / per-user Start pinned entries
+Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start\PinnedApps'
+Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartPage2'
+Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartPage'
+
+# [NEW] Clear legacy pinned tile cache (Windows 10 leftovers — harmless on Win 11)
+Write-SubProgress -Activity "Start Cleanup" -Status "Clearing legacy pinned tiles..." -PercentComplete 85
 try {
-    $startPinPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start\PinnedApps'
-    if (Test-Path $startPinPath) { Remove-Item -Path $startPinPath -Recurse -Force -ErrorAction SilentlyContinue }
-} catch { Add-ErrLog "Start pins : $($_.Exception.Message)" }
+    $tilesRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount'
+    if (Test-Path $tilesRoot) {
+        Get-ChildItem -Path $tilesRoot -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.PSChildName -like '*start*') {
+                Remove-Item -Path $_.PSPath -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+} catch { Add-ErrLog "Start tiles : $($_.Exception.Message)" }
 
 Write-ErrorSummary
 Complete-SubProgress -Activity "Start Cleanup"
@@ -557,7 +593,6 @@ Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliv
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-338389Enabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' -Name 'ScoobeSystemSettingEnabled' -Value 0
 
-# [NEW] Stop and disable notification/telemetry-adjacent services
 Write-SubProgress -Activity "Notifications" -Status "Stopping notification & telemetry services..." -PercentComplete 96
 Stop-AndDisableService -Name 'WpnService'      | Out-Null
 Stop-AndDisableService -Name 'WpnUserService'  | Out-Null
@@ -651,7 +686,6 @@ foreach ($p in $aiPolicies) {
     Set-RegDword -Path $p -Name 'TurnOffCopilot' -Value 1
 }
 
-# [NEW] Full AI service list — stop + disable via sc.exe
 Write-SubProgress -Activity "AI Removal" -Status "Stopping and disabling all AI services..." -PercentComplete 90
 $aiServices = @(
     'WSAIFabricSvc',
@@ -670,11 +704,9 @@ foreach ($svc in $aiServices) {
     Stop-AndDisableService -Name $svc | Out-Null
 }
 
-# [NEW] Force-kill running AI processes
 Write-SubProgress -Activity "AI Removal" -Status "Killing running AI processes..." -PercentComplete 93
 Stop-ProcessByName -Names @('WorkloadsSessionHost','WorkloadsSessionManager','CoPilotLibraryBroker','aihost','aimgr','AIXHost')
 
-# [NEW] Recall scheduled tasks — may require SYSTEM privileges
 Write-SubProgress -Activity "AI Removal" -Status "Disabling AI scheduled tasks..." -PercentComplete 95
 $aiTasks = @(
     '\Microsoft\Windows\Windows Copilot\*',
@@ -734,34 +766,34 @@ $elapsed = $script:ScriptEnd - $script:ScriptStart
 $elapsedStr = '{0:hh\:mm\:ss}' -f $elapsed
 if ($elapsed.TotalHours -lt 1) { $elapsedStr = '{0:mm\:ss}' -f $elapsed }
 
-$topBar = "╔" + ("═" * $innerW) + "╗"
+$topBar = "┌" + ("─" * $innerW) + "┐"
 Write-GradientLine -Text $topBar -StartColor $script:Color.OK -EndColor $script:Color.INFO -Indent $indent
-Write-Host ($indent + "║" + (" " * $innerW) + "║") -ForegroundColor DarkCyan
+Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
 $titleTxt = "SIGMA PERFORMANCES"
 $padT = [Math]::Max(0, [Math]::Floor(($innerW - $titleTxt.Length) / 2))
-Write-Host ($indent + "║" + (" " * $padT)) -NoNewline -ForegroundColor DarkCyan
+Write-Host ($indent + "│" + (" " * $padT)) -NoNewline -ForegroundColor DarkCyan
 Write-RGB $titleTxt $script:Color.TITLE -NoNewline
-Write-Host ((" " * ($innerW - $padT - $titleTxt.Length)) + "║") -ForegroundColor DarkCyan
+Write-Host ((" " * ($innerW - $padT - $titleTxt.Length)) + "│") -ForegroundColor DarkCyan
 
 $subTxt = "All tasks complete"
 $padS = [Math]::Max(0, [Math]::Floor(($innerW - $subTxt.Length) / 2))
-Write-Host ($indent + "║" + (" " * $padS)) -NoNewline -ForegroundColor DarkCyan
+Write-Host ($indent + "│" + (" " * $padS)) -NoNewline -ForegroundColor DarkCyan
 Write-RGB $subTxt $script:Color.GRAY -NoNewline
-Write-Host ((" " * ($innerW - $padS - $subTxt.Length)) + "║") -ForegroundColor DarkCyan
+Write-Host ((" " * ($innerW - $padS - $subTxt.Length)) + "│") -ForegroundColor DarkCyan
 
-Write-Host ($indent + "║" + (" " * $innerW) + "║") -ForegroundColor DarkCyan
+Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
-$sep = "╠" + ("═" * $innerW) + "╣"
+$sep = "├" + ("─" * $innerW) + "┤"
 Write-GradientLine -Text $sep -StartColor $script:Color.OK -EndColor $script:Color.INFO -Indent $indent
-Write-Host ($indent + "║" + (" " * $innerW) + "║") -ForegroundColor DarkCyan
+Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
 function Write-SummaryRow {
     param([string]$Number, [string]$Name, [string]$Status, [int]$Width)
     $dotsLen = $Width - 19 - $Name.Length
     if ($dotsLen -lt 3) { $dotsLen = 3 }
     $dots = "·" * $dotsLen
-    Write-Host ($indent + "║  ") -NoNewline -ForegroundColor DarkCyan
+    Write-Host ($indent + "│  ") -NoNewline -ForegroundColor DarkCyan
     Write-RGB $Number $script:Color.INFO -NoNewline
     Write-Host "  $Name  " -NoNewline -ForegroundColor Gray
     Write-Host $dots -NoNewline -ForegroundColor DarkGray
@@ -769,7 +801,7 @@ function Write-SummaryRow {
     Write-RGB "✓" $script:Color.OK -NoNewline
     Write-Host " " -NoNewline
     Write-RGB $Status.PadRight(6) $script:Color.OK -NoNewline
-    Write-Host " ║" -ForegroundColor DarkCyan
+    Write-Host " │" -ForegroundColor DarkCyan
 }
 
 Write-SummaryRow -Number "01" -Name "Taskbar Cleanup"           -Status "OK" -Width $innerW
@@ -778,33 +810,33 @@ Write-SummaryRow -Number "03" -Name "File Explorer Cleanup"    -Status "OK" -Wid
 Write-SummaryRow -Number "04" -Name "Notifications & Suggest." -Status "OK" -Width $innerW
 Write-SummaryRow -Number "05" -Name "AI Removal"               -Status "OK" -Width $innerW
 
-Write-Host ($indent + "║" + (" " * $innerW) + "║") -ForegroundColor DarkCyan
+Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
-$sep2 = "╠" + ("═" * $innerW) + "╣"
+$sep2 = "├" + ("─" * $innerW) + "┤"
 Write-GradientLine -Text $sep2 -StartColor $script:Color.OK -EndColor $script:Color.INFO -Indent $indent
-Write-Host ($indent + "║" + (" " * $innerW) + "║") -ForegroundColor DarkCyan
+Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
 $rowLabel1 = "Elapsed"
 $rowValue1 = $elapsedStr
-Write-Host ($indent + "║  ") -NoNewline -ForegroundColor DarkCyan
+Write-Host ($indent + "│  ") -NoNewline -ForegroundColor DarkCyan
 Write-Host $rowLabel1.PadRight(20) -NoNewline -ForegroundColor Gray
 Write-RGB $rowValue1 $script:Color.TITLE -NoNewline
 $padR1 = $innerW - 23 - $rowValue1.Length
 if ($padR1 -lt 0) { $padR1 = 0 }
-Write-Host ((" " * $padR1) + " ║") -ForegroundColor DarkCyan
+Write-Host ((" " * $padR1) + " │") -ForegroundColor DarkCyan
 
 $rowLabel2 = "Reboot"
 $rowValue2 = "REQUIRED"
-Write-Host ($indent + "║  ") -NoNewline -ForegroundColor DarkCyan
+Write-Host ($indent + "│  ") -NoNewline -ForegroundColor DarkCyan
 Write-Host $rowLabel2.PadRight(20) -NoNewline -ForegroundColor Gray
 Write-RGB $rowValue2 $script:Color.WARN -NoNewline
 $padR2 = $innerW - 23 - $rowValue2.Length
 if ($padR2 -lt 0) { $padR2 = 0 }
-Write-Host ((" " * $padR2) + " ║") -ForegroundColor DarkCyan
+Write-Host ((" " * $padR2) + " │") -ForegroundColor DarkCyan
 
-Write-Host ($indent + "║" + (" " * $innerW) + "║") -ForegroundColor DarkCyan
+Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
-$botBar = "╚" + ("═" * $innerW) + "╝"
+$botBar = "└" + ("─" * $innerW) + "┘"
 Write-GradientLine -Text $botBar -StartColor $script:Color.OK -EndColor $script:Color.INFO -Indent $indent
 Write-Host ""
 
