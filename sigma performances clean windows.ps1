@@ -1,10 +1,10 @@
 #Requires -RunAsAdministrator
 
 # =============================================================================
-# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v8.1)
+# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v8.2)
 # -----------------------------------------------------------------------------
 # Order:
-#   1. Taskbar Cleanup          (center logo, no pins/search/tray/widgets/Chat)
+#   1. Taskbar Cleanup          (CENTERED LOGO ONLY — nothing else)
 #   2. Start Menu Cleanup       (pins, recommendations, layout, All apps)
 #   3. File Explorer Cleanup    (Home clutter, Quick Access, nav pane, panes)
 #   4. Notification & Suggest.  (banners, lock screen, tips, Settings ads)
@@ -365,7 +365,7 @@ Show-Environment
 Show-BootSequence
 
 Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
-    "  01   Taskbar Cleanup          →  centered logo ONLY, no pins/search/tray/widgets/Chat"
+    "  01   Taskbar Cleanup          →  CENTERED LOGO ONLY — nothing else"
     "  02   Start Menu Cleanup       →  pins, recommendations, layout, All apps"
     "  03   File Explorer Cleanup    →  Home clutter, Quick Access, nav pane, panes"
     "  04   Notification & Suggestions → banners, lock screen, tips, Settings ads"
@@ -401,40 +401,44 @@ Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Adv
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ShowNotificationBadge'    -Value 0
 
 # --- 1b. CENTER the Start button (the only thing left on the taskbar) ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Centering the Start button..." -PercentComplete 12
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Centering the Start button..." -PercentComplete 10
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarAl' -Value 1
 
-# --- 1c. Hide Search box ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding the Search box..." -PercentComplete 20
+# --- 1c. Hide Search box (both values required) ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding the Search box..." -PercentComplete 18
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'         -Name 'SearchboxTaskbarMode'        -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'         -Name 'SearchboxTaskbarModeCache'   -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings' -Name 'IsDynamicSearchBoxEnabled'   -Value 0
 
 # --- 1d. Hide Task View button ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Task View button..." -PercentComplete 28
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Task View button..." -PercentComplete 25
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowTaskViewButton' -Value 0
 
-# --- 1e. Disable Widgets ---
+# --- 1e. Hide "Show desktop" button (far-right sliver) ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Show Desktop button..." -PercentComplete 30
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarSd' -Value 0
+
+# --- 1f. Disable Widgets ---
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Widgets..." -PercentComplete 36
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarDa' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' -Name 'AllowNewsAndInterests' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Widgets' -Name 'WidgetsEnabled' -Value 0
 
-# --- 1f. Disable News and interests (Win 10) ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling News and interests (Win 10)..." -PercentComplete 44
+# --- 1g. Disable News and interests (Win 10) ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling News and interests (Win 10)..." -PercentComplete 42
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Feeds' -Name 'ShellFeedsTaskbarViewMode' -Value 2
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds' -Name 'EnableFeeds' -Value 0
 
-# --- 1g. Disable Chat & Copilot taskbar buttons ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Chat & Copilot taskbar buttons..." -PercentComplete 52
+# --- 1h. Disable Chat & Copilot taskbar buttons ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Chat & Copilot taskbar buttons..." -PercentComplete 48
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarMn' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowCopilotButton' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -Value 1
 
-# --- 1h. Hide ALL system tray items (clock, network, volume, chevron) ---
-#     NOTE: "ShowSystemTrayIcons" and "ShowHiddenIcons" are NOT real registry
-#     values. They were removed. The real policy is NoTrayItemsDisplay below.
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding ALL system tray items..." -PercentComplete 60
+# --- 1i. Hide ALL system tray items (clock, network, volume, chevron) ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding ALL system tray items..." -PercentComplete 55
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoTrayItemsDisplay' -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'HideClock'         -Value 1
 try {
     $trayNotify = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\TrayNotify'
     if (Test-Path $trayNotify) {
@@ -443,13 +447,15 @@ try {
     }
 } catch { Add-ErrLog "TrayNotify : $($_.Exception.Message)" }
 
-# --- 1i. Lock the taskbar: prevent anything from being pinned again ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Locking taskbar pins (no re-pinning)..." -PercentComplete 68
-Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar' -Value 1
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'                -Name 'NoPinningToTaskbar' -Value 1
+# --- 1j. Lock the taskbar: prevent anything from being pinned again ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Locking taskbar pins (no re-pinning)..." -PercentComplete 62
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar'   -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'                -Name 'NoPinningToTaskbar'   -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'                -Name 'TaskbarNoPinnedList'  -Value 1
+Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'                -Name 'TaskbarNoPinnedList'  -Value 1
 
-# --- 1j. Wipe every pinned taskbar shortcut ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Removing all pinned taskbar shortcuts..." -PercentComplete 76
+# --- 1k. Wipe every pinned taskbar shortcut (.lnk files) ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Removing all pinned taskbar shortcuts..." -PercentComplete 70
 try {
     $taskbarPins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
     if (Test-Path $taskbarPins) {
@@ -462,21 +468,25 @@ try {
     }
 } catch { Add-ErrLog "Taskbar pins folder : $($_.Exception.Message)" }
 
-# --- 1k. Disable web search / Bing in Start & Search box ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling web search (Bing) in Start & Search..." -PercentComplete 84
-Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'  -Name 'DisableSearchBoxSuggestions' -Value 1
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'  -Name 'DisableSearchBoxSuggestions' -Value 1
-Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name 'BingSearchEnabled'        -Value 0
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'ConnectedSearchUseWeb' -Value 0
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'AllowCloudSearch'      -Value 0
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'AllowSearchToUseLocation' -Value 0
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'DisableWebSearch'      -Value 1
+# --- 1l. Wipe the Taskband registry key (pinned list lives here too) ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Wiping Taskband registry key..." -PercentComplete 76
+Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
 
-# --- 1l. Stop AI workload processes ---
+# --- 1m. Disable web search / Bing in Start & Search box ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling web search (Bing) in Start & Search..." -PercentComplete 82
+Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'      -Name 'DisableSearchBoxSuggestions' -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'      -Name 'DisableSearchBoxSuggestions' -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'  -Name 'BingSearchEnabled'           -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'ConnectedSearchUseWeb'      -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'AllowCloudSearch'           -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'AllowSearchToUseLocation'   -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'DisableWebSearch'           -Value 1
+
+# --- 1n. Stop AI workload processes ---
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Stopping AI workload processes..." -PercentComplete 90
 Stop-ProcessByName -Names @('WorkloadsSessionHost','WorkloadsSessionManager')
 
-# --- 1m. Restart Explorer to apply taskbar changes ---
+# --- 1o. Restart Explorer to apply taskbar changes ---
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Restarting Explorer..." -PercentComplete 96
 try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
 Start-Sleep -Milliseconds 800
