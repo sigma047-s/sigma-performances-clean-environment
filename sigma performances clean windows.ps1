@@ -1,10 +1,10 @@
 #Requires -RunAsAdministrator
 
 # =============================================================================
-# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v8.5)
+# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v8.4)
 # -----------------------------------------------------------------------------
 # Order:
-#   1. Desktop & Pin Lock       (menu: DISABLE / RESTORE / SKIP — keeps Recycle Bin)
+#   1. Desktop & Pin Lock       (menu: DISABLE / RESTORE / SKIP)
 #   2. Taskbar Cleanup          (CENTERED LOGO ONLY — search/tray/notif/widgets/Chat)
 #   3. Start Menu Cleanup       (pins, recommendations, layout, All apps)
 #   4. File Explorer Cleanup    (Home clutter, Quick Access, nav pane, panes)
@@ -366,7 +366,7 @@ Show-Environment
 Show-BootSequence
 
 Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
-    "  01   Desktop & Pin Lock      →  MENU: hide desktop icons + lock taskbar pins (keeps Recycle Bin)"
+    "  01   Desktop & Pin Lock      →  MENU: hide desktop icons + lock taskbar pins"
     "  02   Taskbar Cleanup         →  CENTERED LOGO ONLY — search/tray/notif/widgets/Chat"
     "  03   Start Menu Cleanup      →  pins, recommendations, layout, All apps"
     "  04   File Explorer Cleanup   →  Home clutter, Quick Access, nav pane, panes"
@@ -389,7 +389,7 @@ Write-RGB "    ▶  Applying all debloat tasks." $script:Color.INFO
 Write-Host ""
 
 # =============================================================================
-# STEP 1 — DESKTOP & PIN LOCK — MENU (KEEPS RECYCLE BIN)
+# STEP 1 — DESKTOP & PIN LOCK — MENU
 # =============================================================================
 $script:CurrentStep = 1
 Initialize-ErrorLog
@@ -397,18 +397,18 @@ Write-OverallProgress -Status "Desktop & Pin Lock" -SubPercent 0
 Write-StepBanner -Step 1 -Total 6 -Title "Desktop & Pin Lock"
 
 function Disable-DesktopAndPins {
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons (HideIcons)..." -PercentComplete 8
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons (HideIcons)..." -PercentComplete 10
     Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'HideIcons' -Value 1
 
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons (NoDesktop policy)..." -PercentComplete 16
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons (NoDesktop policy)..." -PercentComplete 22
     Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoDesktop' -Value 1
 
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons via HideDesktopIcons..." -PercentComplete 24
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons via HideDesktopIcons..." -PercentComplete 32
     $hideAll = '{00000000-0000-0000-0000-000000000000}'
     Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel'  -Name $hideAll -Value 1
     Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\ClassicStartMenu' -Name $hideAll -Value 1
 
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Deleting all desktop shortcut files..." -PercentComplete 34
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Deleting all desktop shortcut files..." -PercentComplete 45
     $desktopPaths = @(
         "$env:USERPROFILE\Desktop",
         "C:\Users\Public\Desktop"
@@ -424,8 +424,7 @@ function Disable-DesktopAndPins {
         }
     }
 
-    # --- Wipe every pinned taskbar shortcut ---
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Deleting all taskbar pinned shortcuts..." -PercentComplete 46
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Deleting all taskbar pinned shortcuts..." -PercentComplete 58
     $taskbarPins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
     if (Test-Path $taskbarPins) {
         $pinFiles = @(Get-ChildItem -Path $taskbarPins -Filter *.lnk -ErrorAction SilentlyContinue)
@@ -436,55 +435,18 @@ function Disable-DesktopAndPins {
         Write-ResultInfo "Removed $($pinFiles.Count) taskbar shortcut(s)."
     }
 
-    # --- Wipe Taskband (pin list store) ---
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Wiping Taskband registry key..." -PercentComplete 55
-    Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
-
-    # --- Recreate the Recycle Bin pin ---
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Creating Recycle Bin taskbar pin..." -PercentComplete 64
-    $rbLnk = Join-Path $taskbarPins "Recycle Bin.lnk"
-    try {
-        if (-not (Test-Path $taskbarPins)) { New-Item -Path $taskbarPins -Force | Out-Null }
-        $wsh = New-Object -ComObject WScript.Shell
-        $sc = $wsh.CreateShortcut($rbLnk)
-        $sc.TargetPath   = "explorer.exe"
-        $sc.Arguments    = "shell:RecycleBinFolder"
-        $sc.IconLocation = "%SystemRoot%\System32\imageres.dll,54"
-        $sc.Description  = "Recycle Bin"
-        $sc.Save()
-        [System.Runtime.InteropServices.Marshal]::ReleaseComObject($wsh) | Out-Null
-        Write-ResultInfo "Created Recycle Bin taskbar pin shortcut."
-    } catch {
-        Add-ErrLog "Recycle Bin shortcut : $($_.Exception.Message)"
-    }
-
-    # --- Restart Explorer (Explorer scans the pinned folder on restart) ---
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Restarting Explorer..." -PercentComplete 74
-    try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
-    Start-Sleep -Milliseconds 1800
-
-    # --- Fallback: invoke "Pin to taskbar" verb if the shortcut didn't auto-pin ---
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Verifying Recycle Bin pin..." -PercentComplete 82
-    try {
-        if (Test-Path $rbLnk) {
-            $shell = New-Object -ComObject Shell.Application
-            $folder = $shell.Namespace($taskbarPins)
-            if ($folder) {
-                $item = $folder.ParseName("Recycle Bin.lnk")
-                if ($item) {
-                    try { $item.InvokeVerb("taskbarpin") } catch { }
-                }
-            }
-            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell) | Out-Null
-        }
-    } catch {
-        Add-ErrLog "Recycle Bin pin verb : $($_.Exception.Message)"
-    }
-
-    # --- Lock future pins AFTER the Recycle Bin pin exists ---
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Locking future pinning..." -PercentComplete 92
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Locking taskbar pins via policy..." -PercentComplete 72
+    Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList' -Value 1
+    Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList' -Value 1
     Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'NoPinningToTaskbar' -Value 1
     Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar' -Value 1
+
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Wiping Taskband registry key..." -PercentComplete 85
+    Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
+
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Restarting Explorer..." -PercentComplete 95
+    try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
+    Start-Sleep -Milliseconds 800
 }
 
 function Restore-DesktopAndPins {
@@ -495,12 +457,11 @@ function Restore-DesktopAndPins {
     Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel'  -Name $hideAll
     Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\ClassicStartMenu' -Name $hideAll
 
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Removing taskbar pin-locking policies..." -PercentComplete 55
-    Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'NoPinningToTaskbar'
-    Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar'
-    # Clean up legacy keys from earlier script versions
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Removing taskbar pin-locking policies..." -PercentComplete 50
     Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList'
     Remove-RegValue -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList'
+    Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'NoPinningToTaskbar'
+    Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar'
 
     Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Restarting Explorer..." -PercentComplete 88
     try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
@@ -508,12 +469,12 @@ function Restore-DesktopAndPins {
 }
 
 Write-Panel -Title "CHOOSE ACTION" -Body @(
-    "  [1]  DISABLE   →  hide desktop icons + delete shortcuts + pin Recycle Bin only"
+    "  [1]  DISABLE   →  hide desktop icons + delete shortcuts + lock taskbar pins"
     "  [2]  RESTORE   →  unhide desktop icons + remove pin-locking policies"
     "  [3]  SKIP      →  leave desktop & taskbar pins untouched"
     ""
-    "  Recycle Bin is preserved on the taskbar."
     "  Note: RESTORE cannot bring back shortcuts that were deleted."
+    "  Only visibility and pin-locking policies are reverted."
 ) -AccentColor $script:Color.INFO
 
 $deskChoice = Read-Host "    » Enter 1, 2 or 3"
@@ -523,11 +484,10 @@ switch ($deskChoice) {
     "1" {
         Write-Host ""
         Write-RGB "    ⚠  This will delete ALL desktop and taskbar shortcut files." $script:Color.FAIL
-        Write-RGB "    ⚠  Recycle Bin will be re-pinned to the taskbar." $script:Color.WARN
         $verify = Read-Host "    » Type 'YES' to confirm DISABLE"
         if ($verify -eq "YES") {
             Disable-DesktopAndPins
-            Write-ResultOK "Desktop Apps & Taskbar Pins — HIDDEN (Recycle Bin kept on taskbar)"
+            Write-ResultOK "Desktop Apps & Taskbar Pins — HIDDEN"
         } else {
             Write-ResultSkip "Desktop & Pin Lock — no confirmation provided"
         }
