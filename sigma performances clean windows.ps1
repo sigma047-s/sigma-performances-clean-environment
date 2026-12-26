@@ -1,11 +1,11 @@
 #Requires -RunAsAdministrator
 
 # =============================================================================
-# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v8.3)
+# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v8.4)
 # -----------------------------------------------------------------------------
 # Order:
-#   1. Desktop & Pin Lock       (menu: DISABLE / RESTORE / SKIP) — FOR LIFE
-#   2. Taskbar Cleanup          (CENTERED LOGO ONLY — search/tray/widgets/Chat)
+#   1. Desktop & Pin Lock       (menu: DISABLE / RESTORE / SKIP)
+#   2. Taskbar Cleanup          (CENTERED LOGO ONLY — search/tray/notif/widgets/Chat)
 #   3. Start Menu Cleanup       (pins, recommendations, layout, All apps)
 #   4. File Explorer Cleanup    (Home clutter, Quick Access, nav pane, panes)
 #   5. Notification & Suggest.  (banners, lock screen, tips, Settings ads)
@@ -366,8 +366,8 @@ Show-Environment
 Show-BootSequence
 
 Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
-    "  01   Desktop & Pin Lock      →  MENU: hide desktop icons + lock taskbar pins (FOR LIFE)"
-    "  02   Taskbar Cleanup         →  CENTERED LOGO ONLY — search/tray/widgets/Chat"
+    "  01   Desktop & Pin Lock      →  MENU: hide desktop icons + lock taskbar pins"
+    "  02   Taskbar Cleanup         →  CENTERED LOGO ONLY — search/tray/notif/widgets/Chat"
     "  03   Start Menu Cleanup      →  pins, recommendations, layout, All apps"
     "  04   File Explorer Cleanup   →  Home clutter, Quick Access, nav pane, panes"
     "  05   Notification & Suggest. →  banners, lock screen, tips, Settings ads"
@@ -389,12 +389,12 @@ Write-RGB "    ▶  Applying all debloat tasks." $script:Color.INFO
 Write-Host ""
 
 # =============================================================================
-# STEP 1 — DESKTOP & PIN LOCK (FOR LIFE) — MENU
+# STEP 1 — DESKTOP & PIN LOCK — MENU
 # =============================================================================
 $script:CurrentStep = 1
 Initialize-ErrorLog
 Write-OverallProgress -Status "Desktop & Pin Lock" -SubPercent 0
-Write-StepBanner -Step 1 -Total 6 -Title "Desktop & Pin Lock (FOR LIFE)"
+Write-StepBanner -Step 1 -Total 6 -Title "Desktop & Pin Lock"
 
 function Disable-DesktopAndPins {
     Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons (HideIcons)..." -PercentComplete 10
@@ -435,7 +435,7 @@ function Disable-DesktopAndPins {
         Write-ResultInfo "Removed $($pinFiles.Count) taskbar shortcut(s)."
     }
 
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Locking taskbar pins via policy (FOR LIFE)..." -PercentComplete 72
+    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Locking taskbar pins via policy..." -PercentComplete 72
     Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList' -Value 1
     Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList' -Value 1
     Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'NoPinningToTaskbar' -Value 1
@@ -469,7 +469,7 @@ function Restore-DesktopAndPins {
 }
 
 Write-Panel -Title "CHOOSE ACTION" -Body @(
-    "  [1]  DISABLE   →  hide desktop icons + delete shortcuts + lock taskbar pins (FOR LIFE)"
+    "  [1]  DISABLE   →  hide desktop icons + delete shortcuts + lock taskbar pins"
     "  [2]  RESTORE   →  unhide desktop icons + remove pin-locking policies"
     "  [3]  SKIP      →  leave desktop & taskbar pins untouched"
     ""
@@ -487,7 +487,7 @@ switch ($deskChoice) {
         $verify = Read-Host "    » Type 'YES' to confirm DISABLE"
         if ($verify -eq "YES") {
             Disable-DesktopAndPins
-            Write-ResultOK "Desktop Apps & Taskbar Pins — HIDDEN FOR LIFE"
+            Write-ResultOK "Desktop Apps & Taskbar Pins — HIDDEN"
         } else {
             Write-ResultSkip "Desktop & Pin Lock — no confirmation provided"
         }
@@ -562,9 +562,10 @@ Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Adv
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowCopilotButton' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -Value 1
 
-# --- 2i. Hide ALL system tray items ---
+# --- 2i. Hide ALL system tray items (HKCU + HKLM) ---
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding ALL system tray items..." -PercentComplete 66
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoTrayItemsDisplay' -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'               -Name 'NoTrayItemsDisplay' -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'HideClock'         -Value 1
 try {
     $trayNotify = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\TrayNotify'
@@ -574,8 +575,13 @@ try {
     }
 } catch { Add-ErrLog "TrayNotify : $($_.Exception.Message)" }
 
-# --- 2j. Disable web search / Bing in Start & Search box ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling web search (Bing) in Start & Search..." -PercentComplete 76
+# --- 2j. Remove Notification Center / Action Center icon ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Removing Notification Center icon..." -PercentComplete 72
+Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'DisableNotificationCenter' -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'DisableNotificationCenter' -Value 1
+
+# --- 2k. Disable web search / Bing in Start & Search box ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling web search (Bing) in Start & Search..." -PercentComplete 80
 Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'         -Name 'DisableSearchBoxSuggestions' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'         -Name 'DisableSearchBoxSuggestions' -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'     -Name 'BingSearchEnabled'           -Value 0
@@ -584,14 +590,20 @@ Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'   
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'   -Name 'AllowSearchToUseLocation'    -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'   -Name 'DisableWebSearch'            -Value 1
 
-# --- 2k. Stop AI workload processes ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Stopping AI workload processes..." -PercentComplete 88
+# --- 2l. Fix Edge white/blank taskbar icon ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Fixing Edge taskbar icon..." -PercentComplete 88
+Remove-RegKey -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\msedge.exe'
+
+# --- 2m. Stop AI workload processes ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Stopping AI workload processes..." -PercentComplete 92
 Stop-ProcessByName -Names @('WorkloadsSessionHost','WorkloadsSessionManager')
 
-# --- 2l. Restart Explorer ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Restarting Explorer..." -PercentComplete 96
+# --- 2n. Clear icon cache and restart Explorer ---
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Clearing icon cache and restarting Explorer..." -PercentComplete 96
 try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
 Start-Sleep -Milliseconds 800
+Remove-Item -Path "$env:LOCALAPPDATA\IconCache.db" -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\iconcache_*.db" -Force -ErrorAction SilentlyContinue
 
 Write-ErrorSummary
 Complete-SubProgress -Activity "Taskbar Cleanup"
