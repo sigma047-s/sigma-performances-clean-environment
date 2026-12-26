@@ -1,17 +1,18 @@
 #Requires -RunAsAdministrator
 
 # =============================================================================
-# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v8.8)
+# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v9.0)
 # -----------------------------------------------------------------------------
 # Order:
-#   1. Desktop & Pin Lock       (menu: DISABLE / RESTORE / SKIP — Recycle Bin kept)
+#   1. Desktop & Pin Lock       (hide desktop icons + lock taskbar pins)
 #   2. Taskbar Cleanup          (CENTERED LOGO ONLY — no tray/volume/network/clock)
-#   3. Start Menu Cleanup       (pins, recommendations, layout, All apps)
-#   4. File Explorer Cleanup    (Home clutter, Quick Access, nav pane, panes)
+#   3. Start Menu Cleanup       (pins, recommendations, layout + Recycle Bin in Start)
+#   4. File Explorer Cleanup    (Home clutter, Quick Access, panes)
 #   5. Notification & Suggest.  (banners, lock screen, tips, Settings ads)
 #   6. AI Removal               (Copilot, Recall, Edge/Chrome/Brave/Firefox AI)
 #
 # Single 'Y' confirmation at start. Reboot prompt at end.
+# No restore logic — apply only.
 # =============================================================================
 
 $script:TotalSteps  = 6
@@ -366,10 +367,10 @@ Show-Environment
 Show-BootSequence
 
 Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
-    "  01   Desktop & Pin Lock      →  MENU: hide desktop icons + pin Recycle Bin only"
+    "  01   Desktop & Pin Lock      →  hide desktop icons + lock taskbar pins"
     "  02   Taskbar Cleanup         →  CENTERED LOGO ONLY — no tray/volume/network/clock"
-    "  03   Start Menu Cleanup      →  pins, recommendations, layout, All apps"
-    "  04   File Explorer Cleanup   →  Home clutter, Quick Access, nav pane, panes"
+    "  03   Start Menu Cleanup      →  pins, recommendations + Recycle Bin in Start menu"
+    "  04   File Explorer Cleanup   →  Home clutter, Quick Access, panes"
     "  05   Notification & Suggest. →  banners, lock screen, tips, Settings ads"
     "  06   AI Removal              →  Copilot, Recall, Edge/Chrome/Brave/Firefox AI"
 ) -AccentColor $script:Color.WARN
@@ -389,220 +390,108 @@ Write-RGB "    ▶  Applying all debloat tasks." $script:Color.INFO
 Write-Host ""
 
 # =============================================================================
-# STEP 1 — DESKTOP & PIN LOCK — MENU (DIRECT RECYCLE BIN PIN)
+# STEP 1 — DESKTOP & PIN LOCK
 # =============================================================================
 $script:CurrentStep = 1
 Initialize-ErrorLog
 Write-OverallProgress -Status "Desktop & Pin Lock" -SubPercent 0
 Write-StepBanner -Step 1 -Total 6 -Title "Desktop & Pin Lock"
 
-function Disable-DesktopAndPins {
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons..." -PercentComplete 8
-    Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'HideIcons' -Value 1
-    Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoDesktop' -Value 1
-    $hideAll = '{00000000-0000-0000-0000-000000000000}'
-    Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel'  -Name $hideAll -Value 1
-    Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\ClassicStartMenu' -Name $hideAll -Value 1
+Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons (HideIcons)..." -PercentComplete 8
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'HideIcons' -Value 1
 
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Removing pin-blocking policies..." -PercentComplete 16
-    Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList'
-    Remove-RegValue -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList'
-    Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'NoPinningToTaskbar'
-    Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar'
+Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons (NoDesktop)..." -PercentComplete 16
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoDesktop' -Value 1
 
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Deleting desktop shortcuts..." -PercentComplete 24
-    $desktopPaths = @("$env:USERPROFILE\Desktop", "C:\Users\Public\Desktop")
-    foreach ($dp in $desktopPaths) {
-        if (Test-Path $dp) {
-            $lnks = @(Get-ChildItem -Path $dp -Filter *.lnk -ErrorAction SilentlyContinue)
-            foreach ($lnk in $lnks) {
-                try { Remove-Item -Path $lnk.FullName -Force -ErrorAction Stop }
-                catch { Add-ErrLog "Desktop lnk ($($lnk.FullName)) : $($_.Exception.Message)" }
-            }
-            Write-ResultInfo "Removed $($lnks.Count) shortcut(s) from $dp."
+Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Hiding desktop icons (HideDesktopIcons)..." -PercentComplete 24
+$hideAll = '{00000000-0000-0000-0000-000000000000}'
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel'  -Name $hideAll -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\ClassicStartMenu' -Name $hideAll -Value 1
+
+Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Deleting desktop shortcut files..." -PercentComplete 34
+$desktopPaths = @("$env:USERPROFILE\Desktop", "C:\Users\Public\Desktop")
+foreach ($dp in $desktopPaths) {
+    if (Test-Path $dp) {
+        $lnks = @(Get-ChildItem -Path $dp -Filter *.lnk -ErrorAction SilentlyContinue)
+        foreach ($lnk in $lnks) {
+            try { Remove-Item -Path $lnk.FullName -Force -ErrorAction Stop }
+            catch { Add-ErrLog "Desktop lnk ($($lnk.FullName)) : $($_.Exception.Message)" }
         }
+        Write-ResultInfo "Removed $($lnks.Count) shortcut(s) from $dp."
     }
-
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Deleting existing taskbar pins..." -PercentComplete 34
-    $taskbarPins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
-    if (Test-Path $taskbarPins) {
-        $pinFiles = @(Get-ChildItem -Path $taskbarPins -Filter *.lnk -ErrorAction SilentlyContinue)
-        foreach ($pf in $pinFiles) {
-            try { Remove-Item -Path $pf.FullName -Force -ErrorAction Stop }
-            catch { Add-ErrLog "Taskbar pin ($($pf.FullName)) : $($_.Exception.Message)" }
-        }
-        Write-ResultInfo "Removed $($pinFiles.Count) taskbar shortcut(s)."
-    }
-
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Wiping Taskband registry key..." -PercentComplete 44
-    Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
-
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Pinning Recycle Bin (Shell verb)..." -PercentComplete 56
-    $pinnedOk = $false
-    try {
-        $shell = New-Object -ComObject Shell.Application
-        $recycleBin = $shell.Namespace(0xA)
-        if ($recycleBin -and $recycleBin.Self) {
-            $pinVerb = $recycleBin.Self.Verbs() | Where-Object {
-                $_.Name.Replace('&','') -match 'Pin to taskbar'
-            } | Select-Object -First 1
-            if ($pinVerb) {
-                $pinVerb.DoIt()
-                Start-Sleep -Milliseconds 500
-                $pinnedOk = $true
-                Write-ResultOK "Recycle Bin pinned via Shell verb."
-            } else {
-                Write-ResultInfo "Shell 'Pin to taskbar' verb not available — will use shortcut method."
-            }
-        }
-        if ($shell) { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell) | Out-Null }
-    } catch {
-        Add-ErrLog "Recycle Bin Shell pin : $($_.Exception.Message)"
-    }
-
-    if (-not $pinnedOk) {
-        Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Pinning Recycle Bin (.lnk fallback)..." -PercentComplete 66
-        $rbLnk = Join-Path $taskbarPins "Recycle Bin.lnk"
-        try {
-            if (-not (Test-Path $taskbarPins)) { New-Item -Path $taskbarPins -Force | Out-Null }
-            $wsh = New-Object -ComObject WScript.Shell
-            $sc = $wsh.CreateShortcut($rbLnk)
-            $sc.TargetPath   = "explorer.exe"
-            $sc.Arguments    = "shell:RecycleBinFolder"
-            $sc.IconLocation = "%SystemRoot%\System32\imageres.dll,54"
-            $sc.Description  = "Recycle Bin"
-            $sc.Save()
-            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($wsh) | Out-Null
-            Write-ResultInfo "Recycle Bin .lnk shortcut created."
-        } catch {
-            Add-ErrLog "Recycle Bin shortcut : $($_.Exception.Message)"
-        }
-    }
-
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Restarting Explorer..." -PercentComplete 78
-    try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
-    Start-Sleep -Milliseconds 2000
-
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Locking future pinning..." -PercentComplete 92
-    Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'NoPinningToTaskbar' -Value 1
-    Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar' -Value 1
 }
 
-function Restore-DesktopAndPins {
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Restoring desktop icon visibility..." -PercentComplete 15
-    Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'HideIcons'
-    Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoDesktop'
-    $hideAll = '{00000000-0000-0000-0000-000000000000}'
-    Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel'  -Name $hideAll
-    Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\ClassicStartMenu' -Name $hideAll
-
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Removing pin-locking policies..." -PercentComplete 50
-    Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'NoPinningToTaskbar'
-    Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar'
-    Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList'
-    Remove-RegValue -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList'
-
-    Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Restarting Explorer..." -PercentComplete 88
-    try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
-    Start-Sleep -Milliseconds 800
+Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Deleting taskbar pinned shortcuts..." -PercentComplete 48
+$taskbarPins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+if (Test-Path $taskbarPins) {
+    $pinFiles = @(Get-ChildItem -Path $taskbarPins -Filter *.lnk -ErrorAction SilentlyContinue)
+    foreach ($pf in $pinFiles) {
+        try { Remove-Item -Path $pf.FullName -Force -ErrorAction Stop }
+        catch { Add-ErrLog "Taskbar pin ($($pf.FullName)) : $($_.Exception.Message)" }
+    }
+    Write-ResultInfo "Removed $($pinFiles.Count) taskbar shortcut(s)."
 }
 
-Write-Panel -Title "CHOOSE ACTION" -Body @(
-    "  [1]  DISABLE   →  hide desktop icons + wipe pins + KEEP Recycle Bin on taskbar"
-    "  [2]  RESTORE   →  unhide desktop icons + remove pin-locking policies"
-    "  [3]  SKIP      →  leave desktop & taskbar pins untouched"
-    ""
-    "  Recycle Bin is placed directly on the taskbar and locked in place."
-) -AccentColor $script:Color.INFO
+Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Wiping Taskband registry key..." -PercentComplete 60
+Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
 
-$deskChoice = Read-Host "    » Enter 1, 2 or 3"
+Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Locking taskbar pins via policy..." -PercentComplete 76
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList' -Value 1
+Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'TaskbarNoPinnedList' -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'NoPinningToTaskbar' -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoPinningToTaskbar' -Value 1
 
-switch ($deskChoice) {
-
-    "1" {
-        Write-Host ""
-        Write-RGB "    ⚠  This will delete ALL desktop and taskbar shortcut files." $script:Color.FAIL
-        Write-RGB "    ⚠  Recycle Bin will be pinned directly to the taskbar." $script:Color.WARN
-        $verify = Read-Host "    » Type 'YES' to confirm DISABLE"
-        if ($verify -eq "YES") {
-            Disable-DesktopAndPins
-            Write-ResultOK "Desktop & Taskbar — CLEANED, Recycle Bin pinned"
-        } else {
-            Write-ResultSkip "Desktop & Pin Lock — no confirmation provided"
-        }
-    }
-
-    "2" {
-        Write-Host ""
-        Write-ResultInfo "Restoring desktop icons and pin policies..."
-        Restore-DesktopAndPins
-        Write-ResultOK "Desktop & Pin Policies — RESTORED"
-    }
-
-    "3" {
-        Write-ResultSkip "Desktop & Pin Lock — skipped"
-    }
-
-    default {
-        Write-ResultSkip "Invalid choice — Desktop & Pin Lock skipped"
-    }
-}
+Write-SubProgress -Activity "Desktop & Pin Lock" -Status "Restarting Explorer..." -PercentComplete 94
+try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
+Start-Sleep -Milliseconds 800
 
 Write-ErrorSummary
 Complete-SubProgress -Activity "Desktop & Pin Lock"
 Write-OverallProgress -Status "Desktop & Pin Lock complete" -SubPercent 100
+Write-ResultOK "Desktop & Pin Lock"
 
 # =============================================================================
-# STEP 2 — TASKBAR CLEANUP (CENTERED LOGO ONLY, NO TRAY)
+# STEP 2 — TASKBAR CLEANUP (CENTERED LOGO ONLY)
 # =============================================================================
 $script:CurrentStep = 2
 Initialize-ErrorLog
 Write-OverallProgress -Status "Taskbar Cleanup" -SubPercent 0
 Write-StepBanner -Step 2 -Total 6 -Title "Taskbar Cleanup"
 
-# --- 2a. Disable taskbar badges & notifications ---
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling taskbar badges & notifications..." -PercentComplete 5
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarBadges'             -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowNotificationsOnTaskbar' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ShowNotificationBadge'    -Value 0
 
-# --- 2b. CENTER the Start button ---
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Centering the Start button..." -PercentComplete 12
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarAl' -Value 1
 
-# --- 2c. Hide Search box ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding the Search box..." -PercentComplete 20
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Search box..." -PercentComplete 20
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'         -Name 'SearchboxTaskbarMode'      -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'         -Name 'SearchboxTaskbarModeCache' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings' -Name 'IsDynamicSearchBoxEnabled' -Value 0
 
-# --- 2d. Hide Task View button ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Task View button..." -PercentComplete 28
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Task View button..." -PercentComplete 26
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowTaskViewButton' -Value 0
 
-# --- 2e. Hide "Show desktop" button ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Show Desktop button..." -PercentComplete 34
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Show Desktop button..." -PercentComplete 30
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarSd' -Value 0
 
-# --- 2f. Disable Widgets ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Widgets..." -PercentComplete 42
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Widgets..." -PercentComplete 38
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarDa' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' -Name 'AllowNewsAndInterests' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Widgets' -Name 'WidgetsEnabled' -Value 0
 
-# --- 2g. Disable News and interests (Win 10) ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling News and interests (Win 10)..." -PercentComplete 48
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling News and interests (Win 10)..." -PercentComplete 44
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Feeds' -Name 'ShellFeedsTaskbarViewMode' -Value 2
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds' -Name 'EnableFeeds' -Value 0
 
-# --- 2h. Disable Chat & Copilot taskbar buttons ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Chat & Copilot taskbar buttons..." -PercentComplete 54
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Chat & Copilot taskbar buttons..." -PercentComplete 50
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarMn' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowCopilotButton' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -Value 1
 
-# --- 2i. Hide ALL system tray items (HKCU + HKLM) ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding ALL system tray items..." -PercentComplete 60
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding ALL system tray items..." -PercentComplete 56
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoTrayItemsDisplay' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'               -Name 'NoTrayItemsDisplay' -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'HideClock'         -Value 1
@@ -614,20 +503,17 @@ try {
     }
 } catch { Add-ErrLog "TrayNotify : $($_.Exception.Message)" }
 
-# --- 2j. Remove Notification Center / Action Center icon ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Removing Notification Center icon..." -PercentComplete 66
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Removing Notification Center icon..." -PercentComplete 62
 Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'DisableNotificationCenter' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'DisableNotificationCenter' -Value 1
 
-# --- 2k. Hide specific system icons (Volume, Network) ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Volume and Network icons..." -PercentComplete 72
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding Volume and Network icons..." -PercentComplete 68
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'HideSCAVolume'   -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'HideSCANetwork'  -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'HideSCAVolume'   -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'HideSCANetwork'  -Value 1
 
-# --- 2l. Disable web search / Bing in Start & Search box ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling web search (Bing)..." -PercentComplete 78
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling web search (Bing)..." -PercentComplete 76
 Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'         -Name 'DisableSearchBoxSuggestions' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'         -Name 'DisableSearchBoxSuggestions' -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'     -Name 'BingSearchEnabled'           -Value 0
@@ -636,15 +522,12 @@ Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'   
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'   -Name 'AllowSearchToUseLocation'    -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'   -Name 'DisableWebSearch'            -Value 1
 
-# --- 2m. Fix Edge white/blank taskbar icon ---
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Fixing Edge taskbar icon..." -PercentComplete 86
+Write-SubProgress -Activity "Taskbar Cleanup" -Status "Fixing Edge taskbar icon..." -PercentComplete 84
 Remove-RegKey -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\msedge.exe'
 
-# --- 2n. Stop AI workload processes ---
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Stopping AI workload processes..." -PercentComplete 90
 Stop-ProcessByName -Names @('WorkloadsSessionHost','WorkloadsSessionManager')
 
-# --- 2o. Clear icon cache and restart Explorer ---
 Write-SubProgress -Activity "Taskbar Cleanup" -Status "Clearing icon cache and restarting Explorer..." -PercentComplete 96
 try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
 Start-Sleep -Milliseconds 800
@@ -657,45 +540,45 @@ Write-OverallProgress -Status "Taskbar Cleanup complete" -SubPercent 100
 Write-ResultOK "Taskbar Cleanup"
 
 # =============================================================================
-# STEP 3 — START MENU CLEANUP
+# STEP 3 — START MENU CLEANUP (WITH RECYCLE BIN PINNED TO START)
 # =============================================================================
 $script:CurrentStep = 3
 Initialize-ErrorLog
 Write-OverallProgress -Status "Start Menu Cleanup" -SubPercent 0
 Write-StepBanner -Step 3 -Total 6 -Title "Start Menu Cleanup"
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recently added apps..." -PercentComplete 8
+Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recently added apps..." -PercentComplete 6
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackProgs' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecentApps' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recommended files & tips..." -PercentComplete 16
+Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recommended files & tips..." -PercentComplete 14
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_IrisRecommendations' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecommendedFiles' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecommendations' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowTips' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recent items..." -PercentComplete 24
+Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recent items..." -PercentComplete 22
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackDocs' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackFiles' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackFolders' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackKnownFolders' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Setting Start layout..." -PercentComplete 32
+Write-SubProgress -Activity "Start Cleanup" -Status "Setting Start layout..." -PercentComplete 30
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'Layout' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideRecommendedSection' -Value 1
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Hiding All Apps section..." -PercentComplete 40
+Write-SubProgress -Activity "Start Cleanup" -Status "Hiding All Apps section..." -PercentComplete 38
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideAllAppsSection' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideAllAppsList'     -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuAllPrograms'  -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuMorePrograms' -Value 1
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Clearing ConfigureStartPins policy..." -PercentComplete 48
+Write-SubProgress -Activity "Start Cleanup" -Status "Clearing ConfigureStartPins policy..." -PercentComplete 44
 Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'ConfigureStartPins'
 Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'ConfigureStartPinsJson'
 Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'StartLayout_ProviderSet'
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling Start layout cloud sync..." -PercentComplete 56
+Write-SubProgress -Activity "Start Cleanup" -Status "Disabling Start layout cloud sync..." -PercentComplete 52
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SettingSync\Groups\StartLayout' -Name 'Enabled' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' -Name 'DisableSettingSync'            -Value 2
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' -Name 'DisableSettingSyncUserOverride' -Value 1
@@ -705,7 +588,8 @@ Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Nam
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name 'DisableWindowsConsumerFeatures'     -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsBackup' -Name 'DisableRestore' -Value 1
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Unpinning all pinned Start menu apps..." -PercentComplete 68
+# --- Unpin every pinned Start menu app ---
+Write-SubProgress -Activity "Start Cleanup" -Status "Unpinning all pinned Start menu apps..." -PercentComplete 64
 $shell = $null
 try {
     $shell = New-Object -ComObject Shell.Application
@@ -716,31 +600,20 @@ try {
     } else {
         $unpinnedCount = 0; $failedCount = 0
         $items = @($startFolder.Items())
-        Write-ResultInfo "Found $($items.Count) pinned Start item(s) to unpin."
         foreach ($item in $items) {
             try {
                 $unpinVerb = $item.Verbs() | Where-Object { $_.Name.Replace('&','') -match 'Unpin from Start' } | Select-Object -First 1
-                if ($unpinVerb) {
-                    $unpinVerb.DoIt()
-                    Start-Sleep -Milliseconds 150
-                    $unpinnedCount++
-                } else {
-                    $failedCount++
-                }
-            } catch {
-                Add-ErrLog "Unpin failed for $($item.Name): $($_.Exception.Message)"
-                $failedCount++
-            }
+                if ($unpinVerb) { $unpinVerb.DoIt(); Start-Sleep -Milliseconds 150; $unpinnedCount++ }
+                else { $failedCount++ }
+            } catch { Add-ErrLog "Unpin failed for $($item.Name): $($_.Exception.Message)"; $failedCount++ }
         }
         Write-ResultOK "Unpinned $unpinnedCount item(s). Failed: $failedCount."
     }
-} catch {
-    Add-ErrLog "Shell.Application unpin error: $($_.Exception.Message)"
-} finally {
-    if ($shell) { [System.Runtime.Interopservices.Marshal]::ReleaseComObject($shell) | Out-Null }
-}
+} catch { Add-ErrLog "Shell.Application unpin error: $($_.Exception.Message)" }
+finally { if ($shell) { [System.Runtime.Interopservices.Marshal]::ReleaseComObject($shell) | Out-Null } }
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Removing Start layout binary..." -PercentComplete 82
+# --- Delete start2.bin ---
+Write-SubProgress -Activity "Start Cleanup" -Status "Removing Start layout binary..." -PercentComplete 74
 Stop-ProcessByName -Names @('StartMenuExperienceHost')
 Start-Sleep -Milliseconds 800
 $startPkgDir   = "$env:LOCALAPPDATA\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState"
@@ -762,7 +635,8 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
     Start-Sleep -Milliseconds 500
 }
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Clearing legacy pinned-app registry..." -PercentComplete 90
+# --- Clear legacy pinned-app registry ---
+Write-SubProgress -Activity "Start Cleanup" -Status "Clearing legacy pinned-app registry..." -PercentComplete 82
 $pinRegPaths = @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start\PinnedApps',
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartPage',
@@ -779,6 +653,76 @@ try {
         }
     }
 } catch { Add-ErrLog "Start tiles : $($_.Exception.Message)" }
+
+# --- Create Recycle Bin shortcut in Start Menu Programs folder ---
+Write-SubProgress -Activity "Start Cleanup" -Status "Creating Recycle Bin shortcut in Start Menu..." -PercentComplete 88
+$startPrograms = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+$rbLnk = Join-Path $startPrograms "Recycle Bin.lnk"
+try {
+    if (-not (Test-Path $startPrograms)) { New-Item -Path $startPrograms -Force | Out-Null }
+    $wsh = New-Object -ComObject WScript.Shell
+    $sc = $wsh.CreateShortcut($rbLnk)
+    $sc.TargetPath   = "explorer.exe"
+    $sc.Arguments    = "shell:RecycleBinFolder"
+    $sc.IconLocation = "%SystemRoot%\System32\imageres.dll,54"
+    $sc.Description  = "Recycle Bin"
+    $sc.Save()
+    [System.Runtime.InteropServices.Marshal]::ReleaseComObject($wsh) | Out-Null
+    Write-ResultInfo "Recycle Bin shortcut created in Start Menu Programs."
+} catch {
+    Add-ErrLog "Recycle Bin Start shortcut : $($_.Exception.Message)"
+}
+
+# --- Pin Recycle Bin to Start Menu ---
+Write-SubProgress -Activity "Start Cleanup" -Status "Pinning Recycle Bin to Start..." -PercentComplete 92
+$pinnedToStart = $false
+try {
+    $shellRb = New-Object -ComObject Shell.Application
+    $programsFolder = $shellRb.Namespace($startPrograms)
+    if ($programsFolder) {
+        $rbItem = $programsFolder.ParseName("Recycle Bin.lnk")
+        if ($rbItem) {
+            $pinStartVerb = $rbItem.Verbs() | Where-Object {
+                $_.Name.Replace('&','') -match 'Pin to Start'
+            } | Select-Object -First 1
+            if ($pinStartVerb) {
+                $pinStartVerb.DoIt()
+                Start-Sleep -Milliseconds 500
+                $pinnedToStart = $true
+                Write-ResultOK "Recycle Bin pinned to Start menu."
+            } else {
+                Write-ResultInfo "Pin to Start verb not available — shortcut is in All apps list."
+            }
+        }
+    }
+    if ($shellRb) { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shellRb) | Out-Null }
+} catch {
+    Add-ErrLog "Recycle Bin Pin to Start : $($_.Exception.Message)"
+}
+
+# --- Fallback: try Shell namespace 0xA (Recycle Bin) Pin to Start ---
+if (-not $pinnedToStart) {
+    Write-SubProgress -Activity "Start Cleanup" -Status "Trying Shell Recycle Bin namespace..." -PercentComplete 96
+    try {
+        $shellRb2 = New-Object -ComObject Shell.Application
+        $rbNs = $shellRb2.Namespace(0xA)
+        if ($rbNs -and $rbNs.Self) {
+            $pinVerb = $rbNs.Self.Verbs() | Where-Object {
+                $_.Name.Replace('&','') -match 'Pin to Start'
+            } | Select-Object -First 1
+            if ($pinVerb) {
+                $pinVerb.DoIt()
+                Start-Sleep -Milliseconds 500
+                Write-ResultOK "Recycle Bin pinned to Start menu (via Shell namespace)."
+            } else {
+                Write-ResultInfo "Recycle Bin appears in All apps as 'Recycle Bin' — pin manually if needed."
+            }
+        }
+        if ($shellRb2) { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shellRb2) | Out-Null }
+    } catch {
+        Add-ErrLog "Recycle Bin Shell namespace Pin : $($_.Exception.Message)"
+    }
+}
 
 Write-ErrorSummary
 Complete-SubProgress -Activity "Start Cleanup"
