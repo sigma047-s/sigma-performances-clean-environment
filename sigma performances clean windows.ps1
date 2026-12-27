@@ -1,19 +1,25 @@
 #Requires -RunAsAdministrator
 
 # =============================================================================
-# SIGMA PERFORMANCES — DEBLOAT & AI REMOVAL SUITE (v8)
+# SIGMA PERFORMANCES — DEBLOAT (v9.3)
 # -----------------------------------------------------------------------------
-# Order:
-#   1. Taskbar Cleanup          (badges, notifications, widgets, Chat/Copilot, tray)
-#   2. Start Menu Cleanup       (pins, recommendations, layout, All apps)
-#   3. File Explorer Cleanup    (Home clutter, Quick Access, nav pane, panes)
-#   4. Notification & Suggest.  (banners, lock screen, tips, Settings ads)
-#   5. AI Removal               (Copilot, Recall, Edge/Chrome/Brave/Firefox AI)
+# Steps:
+#   1. AppX Package Removal      (provisioned & installed bloatware)
+#   2. UI Cleanup                (Taskbar + Start Menu + File Explorer)
+#   3. Notifications & Suggestions
+#   4. AI Removal                (Copilot, Recall, Edge/Chrome/Brave/Firefox/Office AI)
 #
-# Single 'Y' confirmation at start. Reboot prompt at end.
+# Installability is preserved: Microsoft Store, winget/App Installer, VCLibs,
+# UI.Xaml, .NET Native Framework/Runtime, WebView2, WindowsAppRuntime,
+# StorePurchaseApp, Services.Store.Engagement are all explicitly KEPT.
+#
+# Inspired by:
+#   • AI Removal             — https://github.com/marcostolosa
+#   • AppX / UI tweaks       — https://github.com/samueljayasingh/Universal-Windows-Debloater
+#   • Hide All Apps launcher — https://github.com/rayraylalonde-sys/Hide-All-Apps_Windows-_11
 # =============================================================================
 
-$script:TotalSteps  = 5
+$script:TotalSteps  = 4
 $script:CurrentStep = 0
 $script:ScriptStart = Get-Date
 
@@ -219,7 +225,7 @@ function Show-Splash {
     foreach ($c in $sub.ToCharArray()) { Write-Host $c -ForegroundColor White -NoNewline; Start-Sleep -Milliseconds 30 }
     Write-Host ""
     Write-Host ""
-    $tag = "Debloat + AI Removal Suite"
+    $tag = "Debloat Suite"
     $pad = [Math]::Max(0, [int](($script:ActualTermWidth - $tag.Length) / 2))
     Write-Host ((" " * $pad) + $tag) -ForegroundColor DarkGray
     Write-Host ""
@@ -270,7 +276,7 @@ function Write-OverallProgress {
     $overall = [math]::Round((($script:CurrentStep - 1) + ($SubPercent / 100)) / $script:TotalSteps * 100)
     if ($overall -gt 100) { $overall = 100 }
     if ($overall -lt 0)   { $overall = 0 }
-    Write-Progress -Id 0 -Activity "SIGMA PERFORMANCES — Debloat Suite" `
+    Write-Progress -Id 0 -Activity "SIGMA PERFORMANCES — Debloat" `
         -Status "Step $($script:CurrentStep)/$($script:TotalSteps): $Status" -PercentComplete $overall
 }
 
@@ -304,6 +310,14 @@ function Set-RegDword {
     try {
         if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
         New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+    } catch { Add-ErrLog "$Path\$Name : $($_.Exception.Message)" }
+}
+
+function Set-RegString {
+    param([string]$Path, [string]$Name, [string]$Value)
+    try {
+        if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
+        New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType String -Force -ErrorAction Stop | Out-Null
     } catch { Add-ErrLog "$Path\$Name : $($_.Exception.Message)" }
 }
 
@@ -365,12 +379,17 @@ Show-Environment
 Show-BootSequence
 
 Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
-    "  01   Taskbar Cleanup          →  badges, notifications, widgets, Chat/Copilot, tray"
-    "  02   Start Menu Cleanup       →  pins, recommendations, layout, All apps"
-    "  03   File Explorer Cleanup    →  Home clutter, Quick Access, nav pane, panes"
-    "  04   Notification & Suggestions → banners, lock screen, tips, Settings ads"
-    "  05   AI Removal               →  Copilot, Recall, Edge/Chrome/Brave/Firefox AI"
+    "  01   AppX Package Removal     →  provisioned & installed bloatware (Store/winget kept)"
+    "  02   UI Cleanup               →  Taskbar + Start Menu + File Explorer + folder/context tweaks"
+    "  03   Notifications & Suggestions →  banners, lock screen, tips, search, telemetry"
+    "  04   AI Removal               →  Copilot, Recall, Edge/Chrome/Brave/Firefox/Office AI"
 ) -AccentColor $script:Color.WARN
+
+Write-Panel -Title "CREDITS" -Body @(
+    "  AI Removal             →  inspired by https://github.com/marcostolosa"
+    "  AppX / UI tweaks       →  inspired by https://github.com/samueljayasingh/Universal-Windows-Debloater"
+    "  Hide All Apps launcher →  inspired by https://github.com/rayraylalonde-sys/Hide-All-Apps_Windows-_11"
+) -AccentColor $script:Color.INFO
 
 Write-RGB "    ⚠  Make sure you have a System Restore point." $script:Color.FAIL
 Write-Host ""
@@ -387,33 +406,178 @@ Write-RGB "    ▶  Applying all debloat tasks." $script:Color.INFO
 Write-Host ""
 
 # =============================================================================
-# STEP 1 — TASKBAR CLEANUP
+# STEP 1 — APPX PACKAGE REMOVAL
 # =============================================================================
 $script:CurrentStep = 1
 Initialize-ErrorLog
-Write-OverallProgress -Status "Taskbar Cleanup" -SubPercent 0
-Write-StepBanner -Step 1 -Total 5 -Title "Taskbar Cleanup"
+Write-OverallProgress -Status "AppX Package Removal" -SubPercent 0
+Write-StepBanner -Step 1 -Total 4 -Title "AppX Package Removal"
 
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling taskbar badges & notifications..." -PercentComplete 10
-Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarBadges'          -Value 0
+Write-ResultInfo "Preserving Store, winget, VCLibs, UI.Xaml, .NET Native, WebView2, WindowsAppRuntime."
+
+$removePatterns = @(
+    # --- Original nano11-style patterns ---
+    '*Zune*', '*Bing*', '*Clipchamp*', '*Gaming*', '*People*',
+    '*PowerAutomate*', '*Teams*', '*Todos*', '*YourPhone*',
+    '*SoundRecorder*', '*Solitaire*', '*FeedbackHub*', '*Maps*',
+    '*OfficeHub*', '*Help*', '*Family*', '*Alarms*',
+    '*CommunicationsApps*', '*Copilot*', '*CompatibilityEnhancements*',
+    '*AV1VideoExtension*', '*AVCEncoderVideoExtension*',
+    '*HEIFImageExtension*', '*HEVCVideoExtension*',
+    '*MicrosoftStickyNotes*', '*OutlookForWindows*', '*RawImageExtension*',
+    '*SecHealthUI*', '*VP9VideoExtensions*', '*WebpImageExtension*',
+    '*DevHome*', '*Photos*', '*Camera*', '*QuickAssist*', '*CoreAI*',
+    '*PeopleExperienceHost*', '*PinningConfirmationDialog*',
+    '*SecureAssessmentBrowser*', '*Paint*', '*Notepad*',
+
+    # --- Additional patterns from Universal Windows Debloater ---
+    '*AdobeSystemsIncorporated.AdobePhotoshopExpress*',
+    '*Dolby*',
+    '*Duolingo-LearnLanguagesforFree*',
+    '*Facebook*',
+    '*Flipboard*',
+    '*HULULLC.HULUPLUS*',
+    '*Microsoft.3DBuilder*',
+    '*Microsoft.549981C3F5F10*',          # Cortana app
+    '*Microsoft.Asphalt8Airborne*',
+    '*Microsoft.GetHelp*',
+    '*Microsoft.Getstarted*',
+    '*Microsoft.Messaging*',
+    '*Microsoft.Microsoft3DViewer*',
+    '*Microsoft.MixedReality.Portal*',
+    '*Microsoft.NetworkSpeedTest*',
+    '*Microsoft.News*',
+    '*Microsoft.Office.OneNote*',
+    '*Microsoft.Office.Sway*',
+    '*Microsoft.OneConnect*',
+    '*Microsoft.Print3D*',
+    '*Microsoft.RemoteDesktop*',
+    '*Microsoft.SkypeApp*',
+    '*PandoraMediaInc*',
+    '*PICSART-PHOTOSTUDIO*',
+    '*Royal Revolt*',
+    '*Speed Test*',
+    '*Spotify*',
+    '*Twitter*',
+    '*Wunderlist*',
+    '*king.com.BubbleWitch3Saga*',
+    '*king.com.CandyCrushSaga*',
+    '*king.com.CandyCrushSodaSaga*'
+)
+
+$keepPatterns = @(
+    'Microsoft.WindowsStore',
+    'Microsoft.StorePurchaseApp',
+    'Microsoft.DesktopAppInstaller',
+    'Microsoft.Services.Store.Engagement',
+    'Microsoft.VCLibs',
+    'Microsoft.UI.Xaml',
+    'Microsoft.NET.Native.Framework',
+    'Microsoft.NET.Native.Runtime',
+    'Microsoft.WindowsAppRuntime',
+    'Microsoft.WebView2',
+    'Microsoft.Winget.Source'
+)
+
+function Test-ShouldKeep {
+    param([string]$PackageName)
+    if (-not $PackageName) { return $false }
+    foreach ($k in $keepPatterns) {
+        if ($PackageName -like "*$k*") { return $true }
+    }
+    return $false
+}
+
+function Test-ShouldRemove {
+    param([string]$PackageName)
+    if (-not $PackageName) { return $false }
+    if (Test-ShouldKeep -PackageName $PackageName) { return $false }
+    foreach ($p in $removePatterns) {
+        if ($PackageName -like $p) { return $true }
+    }
+    return $false
+}
+
+Write-SubProgress -Activity "AppX Removal" -Status "Enumerating provisioned packages..." -PercentComplete 10
+$provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue)
+$provToRemove = @($provisioned | Where-Object { Test-ShouldRemove -PackageName $_.PackageName })
+Write-ResultInfo "Provisioned packages to remove: $($provToRemove.Count) of $($provisioned.Count)"
+
+$i = 0
+foreach ($pkg in $provToRemove) {
+    $i++
+    $pct = 10 + [int](($i / [Math]::Max(1, $provToRemove.Count)) * 35)
+    Write-SubProgress -Activity "AppX Removal" -Status "Removing provisioned: $($pkg.DisplayName)" -PercentComplete $pct
+    try {
+        Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -ErrorAction Stop | Out-Null
+    } catch {
+        Add-ErrLog "Provisioned($($pkg.PackageName)) : $($_.Exception.Message)"
+    }
+}
+
+Write-SubProgress -Activity "AppX Removal" -Status "Enumerating installed packages..." -PercentComplete 50
+$installed = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
+$instToRemove = @($installed | Where-Object { Test-ShouldRemove -PackageName $_.Name })
+Write-ResultInfo "Installed packages to remove: $($instToRemove.Count) of $($installed.Count)"
+
+$i = 0
+foreach ($pkg in $instToRemove) {
+    $i++
+    $pct = 50 + [int](($i / [Math]::Max(1, $instToRemove.Count)) * 40)
+    Write-SubProgress -Activity "AppX Removal" -Status "Removing installed: $($pkg.Name)" -PercentComplete $pct
+    try {
+        Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
+    } catch {
+        Add-ErrLog "Installed($($pkg.Name)) : $($_.Exception.Message)"
+    }
+}
+
+Write-SubProgress -Activity "AppX Removal" -Status "Cleaning leftover WindowsApps folders..." -PercentComplete 92
+$waRoot = 'C:\Program Files\WindowsApps'
+if (Test-Path $waRoot) {
+    foreach ($pkg in $provToRemove) {
+        $short = ($pkg.PackageName -split '_')[0]
+        Get-ChildItem -Path $waRoot -Directory -Filter "$short`_*" -ErrorAction SilentlyContinue | ForEach-Object {
+            try { Remove-Item -Path $_.FullName -Recurse -Force -ErrorAction Stop }
+            catch { Add-ErrLog "WindowsApps folder($($_.FullName)) : $($_.Exception.Message)" }
+        }
+    }
+}
+
+Write-ErrorSummary
+Complete-SubProgress -Activity "AppX Removal"
+Write-OverallProgress -Status "AppX Package Removal complete" -SubPercent 100
+Write-ResultOK "AppX Package Removal"
+
+# =============================================================================
+# STEP 2 — UI CLEANUP (Taskbar + Start Menu + File Explorer)
+# =============================================================================
+$script:CurrentStep = 2
+Initialize-ErrorLog
+Write-OverallProgress -Status "UI Cleanup" -SubPercent 0
+Write-StepBanner -Step 2 -Total 4 -Title "UI Cleanup"
+
+# ---------- 2a. Taskbar ----------
+Write-SubProgress -Activity "UI Cleanup" -Status "Taskbar: badges & notifications..." -PercentComplete 5
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarBadges'            -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowNotificationsOnTaskbar' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ShowNotificationBadge'    -Value 0
 
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Widgets..." -PercentComplete 25
+Write-SubProgress -Activity "UI Cleanup" -Status "Taskbar: widgets..." -PercentComplete 10
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarDa' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' -Name 'AllowNewsAndInterests' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Widgets' -Name 'WidgetsEnabled' -Value 0
 
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling News and interests (Win 10)..." -PercentComplete 40
+Write-SubProgress -Activity "UI Cleanup" -Status "Taskbar: News and interests (Win10)..." -PercentComplete 15
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Feeds' -Name 'ShellFeedsTaskbarViewMode' -Value 2
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds' -Name 'EnableFeeds' -Value 0
 
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Disabling Chat & Copilot taskbar buttons..." -PercentComplete 55
+Write-SubProgress -Activity "UI Cleanup" -Status "Taskbar: Chat & Copilot buttons..." -PercentComplete 20
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarMn' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowCopilotButton' -Value 0
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -Value 1
 
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Hiding tray icons..." -PercentComplete 75
+Write-SubProgress -Activity "UI Cleanup" -Status "Taskbar: tray icons..." -PercentComplete 25
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowSystemTrayIcons' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowHiddenIcons'      -Value 0
 try {
@@ -424,114 +588,101 @@ try {
     }
 } catch { Add-ErrLog "TrayNotify : $($_.Exception.Message)" }
 
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Stopping AI workload processes..." -PercentComplete 85
-Stop-ProcessByName -Names @('WorkloadsSessionHost','WorkloadsSessionManager')
-
-Write-SubProgress -Activity "Taskbar Cleanup" -Status "Restarting Explorer..." -PercentComplete 92
-try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
-Start-Sleep -Milliseconds 800
-
-Write-ErrorSummary
-Complete-SubProgress -Activity "Taskbar Cleanup"
-Write-OverallProgress -Status "Taskbar Cleanup complete" -SubPercent 100
-Write-ResultOK "Taskbar Cleanup"
-
-# =============================================================================
-# STEP 2 — START MENU CLEANUP
-# =============================================================================
-$script:CurrentStep = 2
-Initialize-ErrorLog
-Write-OverallProgress -Status "Start Menu Cleanup" -SubPercent 0
-Write-StepBanner -Step 2 -Total 5 -Title "Start Menu Cleanup"
-
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recently added apps..." -PercentComplete 8
+# ---------- 2b. Start Menu ----------
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: recent apps..." -PercentComplete 30
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackProgs' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecentApps' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recommended files & tips..." -PercentComplete 16
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: recommended & tips..." -PercentComplete 34
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_IrisRecommendations' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecommendedFiles' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowRecommendations' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'ShowTips' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling recent items in Start/Jump Lists/Explorer..." -PercentComplete 24
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: recent items tracking..." -PercentComplete 38
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackDocs' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackFiles' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackFolders' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'Start_TrackKnownFolders' -Value 0
 
-Write-SubProgress -Activity "Start Cleanup" -Status "Setting Start layout to More pins..." -PercentComplete 32
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: layout & recommended section..." -PercentComplete 42
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start' -Name 'Layout' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideRecommendedSection' -Value 1
 
-# -----------------------------------------------------------------------------
-# [NEW-1] Hide the "All apps" section / button from Start
-# -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Hiding All Apps section..." -PercentComplete 40
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: hide All apps..." -PercentComplete 46
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideAllAppsSection' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'HideAllAppsList'     -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuAllPrograms'  -Value 1
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuMorePrograms' -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuMorePrograms' -Value 1
 
-# -----------------------------------------------------------------------------
-# [NEW-2] Clear any ConfigureStartPins policy that could re-apply pins
-# -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Clearing ConfigureStartPins policy..." -PercentComplete 48
+# ---------- All Programs launcher shortcut ----------
+# When All Apps is hidden, users can still access their apps via a
+# "All Programs" shortcut that opens shell:AppsFolder. This is placed on the
+# Desktop and also copied into the Start Menu Programs folder so it can be
+# found via Start search and pinned to Start.
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: creating 'All Programs' launcher shortcut..." -PercentComplete 49
+try {
+    $desktopPath       = [Environment]::GetFolderPath("Desktop")
+    $startMenuPrograms = [Environment]::GetFolderPath("Programs")
+    $lnkPath           = Join-Path $desktopPath "All Programs.lnk"
 
+    $wshShell = New-Object -ComObject WScript.Shell
+    $shortcut = $wshShell.CreateShortcut($lnkPath)
+    $shortcut.TargetPath    = "explorer.exe"
+    $shortcut.Arguments     = "shell:AppsFolder"
+    $shortcut.IconLocation  = "imageres.dll,197"
+    $shortcut.Description   = "Opens a list of all installed apps"
+    $shortcut.Save()
+
+    if (Test-Path $startMenuPrograms) {
+        Copy-Item -Path $lnkPath -Destination $startMenuPrograms -Force
+    }
+    Write-ResultOK "Created 'All Programs' shortcut (Desktop + Start Menu Programs)"
+    Write-ResultInfo "After reboot: Start → search 'All Programs' → right-click → Pin to Start"
+    try { [System.Runtime.Interopservices.Marshal]::ReleaseComObject($wshShell) | Out-Null } catch { }
+} catch {
+    Add-ErrLog "All Programs shortcut: $($_.Exception.Message)"
+}
+
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: clear ConfigureStartPins..." -PercentComplete 52
 Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'ConfigureStartPins'
 Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'ConfigureStartPinsJson'
 Remove-RegValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'StartLayout_ProviderSet'
-
 try {
     if (-not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer')) {
         New-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Force | Out-Null
     }
 } catch { Add-ErrLog "Explorer policy key : $($_.Exception.Message)" }
 
-# -----------------------------------------------------------------------------
-# [NEW-3] Stop Settings Sync from restoring the Start layout
-# -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Disabling Start layout cloud sync..." -PercentComplete 56
-
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: disable layout cloud sync..." -PercentComplete 56
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SettingSync\Groups\StartLayout' -Name 'Enabled' -Value 0
-
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' -Name 'DisableSettingSync'            -Value 2
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' -Name 'DisableSettingSyncUserOverride' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync' -Name 'DisableStartLayoutSync'         -Value 2
-
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name 'DisableCloudOptimizedContent'       -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name 'DisableConsumerAccountStateContent' -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name 'DisableWindowsConsumerFeatures'     -Value 1
 Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsBackup' -Name 'DisableRestore' -Value 1
 
-# -----------------------------------------------------------------------------
-# [NEW-4] Unpin EVERY pinned app via the Shell "Unpin from Start" verb
-# -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Unpinning all pinned Start menu apps..." -PercentComplete 68
-
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: unpinning all pinned apps..." -PercentComplete 62
 $shell = $null
 try {
     $shell = New-Object -ComObject Shell.Application
-
-    # Namespace GUID for the Start menu pinned items
     $startPinsNamespace = 'shell:::{4234d49b-0245-4df3-b780-3893943456e1}'
     $startFolder = $shell.Namespace($startPinsNamespace)
-
     if ($null -eq $startFolder) {
         Add-ErrLog "Start pins namespace not available: $startPinsNamespace"
     } else {
         $unpinnedCount = 0
         $failedCount   = 0
-
         $items = @($startFolder.Items())
         Write-ResultInfo "Found $($items.Count) pinned Start item(s) to unpin."
-
         foreach ($item in $items) {
             try {
                 $unpinVerb = $item.Verbs() | Where-Object {
                     $_.Name.Replace('&','') -match 'Unpin from Start'
                 } | Select-Object -First 1
-
                 if ($unpinVerb) {
                     $unpinVerb.DoIt()
                     Start-Sleep -Milliseconds 150
@@ -545,28 +696,19 @@ try {
                 $failedCount++
             }
         }
-
         Write-ResultOK "Unpinned $unpinnedCount item(s). Failed: $failedCount."
     }
 } catch {
     Add-ErrLog "Shell.Application unpin error: $($_.Exception.Message)"
 } finally {
-    if ($shell) {
-        [System.Runtime.Interopservices.Marshal]::ReleaseComObject($shell) | Out-Null
-    }
+    if ($shell) { [System.Runtime.Interopservices.Marshal]::ReleaseComObject($shell) | Out-Null }
 }
 
-# -----------------------------------------------------------------------------
-# [NEW-5] Delete start2.bin as a final cleanup (after unpinning)
-# -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Removing Start layout binary..." -PercentComplete 82
-
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: remove start*.bin layout..." -PercentComplete 68
 Stop-ProcessByName -Names @('StartMenuExperienceHost')
 Start-Sleep -Milliseconds 800
-
 $startPkgDir   = "$env:LOCALAPPDATA\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState"
 $startBinNames = @('start2.bin','start.bin','startmenu.bin')
-
 for ($attempt = 1; $attempt -le 3; $attempt++) {
     foreach ($name in $startBinNames) {
         $full = Join-Path $startPkgDir $name
@@ -575,22 +717,16 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
             catch { Add-ErrLog "Start layout ($full) attempt $attempt : $($_.Exception.Message)" }
         }
     }
-
     Get-ChildItem -Path $startPkgDir -Filter 'start*.bin' -ErrorAction SilentlyContinue | ForEach-Object {
         try { Remove-Item -Path $_.FullName -Force -ErrorAction Stop }
         catch { Add-ErrLog "Start layout ($($_.FullName)) : $($_.Exception.Message)" }
     }
-
     $stillThere = @(Get-ChildItem -Path $startPkgDir -Filter 'start*.bin' -ErrorAction SilentlyContinue)
     if ($stillThere.Count -eq 0) { break }
     Start-Sleep -Milliseconds 500
 }
 
-# -----------------------------------------------------------------------------
-# [NEW-6] Clear legacy registry stores for pinned apps
-# -----------------------------------------------------------------------------
-Write-SubProgress -Activity "Start Cleanup" -Status "Clearing legacy pinned-app registry..." -PercentComplete 90
-
+Write-SubProgress -Activity "UI Cleanup" -Status "Start: clear legacy pinned registry..." -PercentComplete 74
 $pinRegPaths = @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start\PinnedApps',
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartPage',
@@ -598,7 +734,6 @@ $pinRegPaths = @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartPage\PinnedApps'
 )
 foreach ($pp in $pinRegPaths) { Remove-RegKey -Path $pp }
-
 try {
     $tilesRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount'
     if (Test-Path $tilesRoot) {
@@ -610,78 +745,91 @@ try {
     }
 } catch { Add-ErrLog "Start tiles : $($_.Exception.Message)" }
 
-Write-ErrorSummary
-Complete-SubProgress -Activity "Start Cleanup"
-Write-OverallProgress -Status "Start Menu Cleanup complete" -SubPercent 100
-Write-ResultOK "Start Menu Cleanup"
-
-# =============================================================================
-# STEP 3 — FILE EXPLORER CLEANUP
-# =============================================================================
-$script:CurrentStep = 3
-Initialize-ErrorLog
-Write-OverallProgress -Status "File Explorer Cleanup" -SubPercent 0
-Write-StepBanner -Step 3 -Total 5 -Title "File Explorer Cleanup"
-
-Write-SubProgress -Activity "Explorer Cleanup" -Status "Disabling recent files/folders..." -PercentComplete 15
+# ---------- 2c. File Explorer ----------
+Write-SubProgress -Activity "UI Cleanup" -Status "Explorer: recent files/folders..." -PercentComplete 78
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' -Name 'ShowRecent' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' -Name 'ShowFrequent' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowRecent' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowFrequent' -Value 0
 
-Write-SubProgress -Activity "Explorer Cleanup" -Status "Opening File Explorer to This PC..." -PercentComplete 35
+Write-SubProgress -Activity "UI Cleanup" -Status "Explorer: open to This PC..." -PercentComplete 80
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'LaunchTo' -Value 1
 
-Write-SubProgress -Activity "Explorer Cleanup" -Status "Enabling compact view..." -PercentComplete 50
+Write-SubProgress -Activity "UI Cleanup" -Status "Explorer: compact view..." -PercentComplete 82
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'UseCompactMode' -Value 1
 
-Write-SubProgress -Activity "Explorer Cleanup" -Status "Hiding Details/Preview panes..." -PercentComplete 65
+Write-SubProgress -Activity "UI Cleanup" -Status "Explorer: hide Details/Preview panes..." -PercentComplete 84
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowDetailsPane' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowPreviewPane' -Value 0
 
-Write-SubProgress -Activity "Explorer Cleanup" -Status "Removing Gallery & OneDrive nav entries..." -PercentComplete 80
+Write-SubProgress -Activity "UI Cleanup" -Status "Explorer: remove Gallery & OneDrive entries..." -PercentComplete 86
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowGallery' -Value 0
 Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}'
+Set-RegDword -Path 'HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}' -Name 'System.IsPinnedToNameSpaceTree' -Value 0
+Remove-RegKey -Path 'HKCU:\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}\ShellFolder'
+Remove-RegKey -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\MyComputer\NameSpace\{0DB7E03F-FC29-4DC6-9020-FF41B59E513A}'
+Remove-RegKey -Path 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Explorer\MyComputer\NameSpace\{0DB7E03F-FC29-4DC6-9020-FF41B59E513A}'
+Remove-RegKey -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\MyComputer\NameSpace\{3dfdf296-dbec-4fb0-86a6-1f21635885da}'
+Remove-RegKey -Path 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Explorer\MyComputer\NameSpace\{3dfdf296-dbec-4fb0-86a6-1f21635885da}'
 
-Write-SubProgress -Activity "Explorer Cleanup" -Status "Clearing Quick Access pins..." -PercentComplete 92
+Write-SubProgress -Activity "UI Cleanup" -Status "Explorer: disable context-menu clutter..." -PercentComplete 90
+Remove-RegKey -Path 'HKLM:\SOFTWARE\Classes\CLSID\{3dad6c5d-2167-4cae-9914-f99e41c12cfa}\InProcServer32'
+Set-RegString -Path 'HKLM:\SOFTWARE\Classes\CLSID\{3dad6c5d-2167-4cae-9914-f99e41c12cfa}\InProcServer32' -Name '(Default)' -Value ''
+Remove-RegKey -Path 'HKCU:\Software\Classes\*\shellex\ContextMenuHandlers\Sharing'
+Remove-RegKey -Path 'HKCU:\Software\Classes\Directory\shellex\ContextMenuHandlers\Sharing'
+Remove-RegKey -Path 'HKCU:\Software\Classes\Drive\shellex\ContextMenuHandlers\Sharing'
+Remove-RegKey -Path 'HKCU:\Software\Classes\LibraryFolder\background\shellex\ContextMenuHandlers\Sharing'
+Remove-RegKey -Path 'HKCU:\Software\Classes\*\shellex\ContextMenuHandlers\ModernSharing'
+Remove-RegKey -Path 'HKCU:\Software\Classes\Directory\shellex\ContextMenuHandlers\ModernSharing'
+Remove-RegKey -Path 'HKCU:\Software\Classes\LibraryFolder\background\shellex\ContextMenuHandlers\ModernSharing'
+
+Write-SubProgress -Activity "UI Cleanup" -Status "Explorer: clear Quick Access pins..." -PercentComplete 94
 Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Quick Access'
 try {
     $qa = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs'
     if (Test-Path $qa) { Remove-Item -Path $qa -Recurse -Force -ErrorAction SilentlyContinue }
 } catch { Add-ErrLog "QuickAccess : $($_.Exception.Message)" }
 
+Write-SubProgress -Activity "UI Cleanup" -Status "Stopping AI workload processes..." -PercentComplete 97
+Stop-ProcessByName -Names @('WorkloadsSessionHost','WorkloadsSessionManager')
+
+Write-SubProgress -Activity "UI Cleanup" -Status "Restarting Explorer..." -PercentComplete 99
+try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue } catch { Add-ErrLog "Explorer restart : $($_.Exception.Message)" }
+Start-Sleep -Milliseconds 800
+try { Start-Process explorer.exe -ErrorAction SilentlyContinue } catch { }
+
 Write-ErrorSummary
-Complete-SubProgress -Activity "Explorer Cleanup"
-Write-OverallProgress -Status "File Explorer Cleanup complete" -SubPercent 100
-Write-ResultOK "File Explorer Cleanup"
+Complete-SubProgress -Activity "UI Cleanup"
+Write-OverallProgress -Status "UI Cleanup complete" -SubPercent 100
+Write-ResultOK "UI Cleanup"
 
 # =============================================================================
-# STEP 4 — NOTIFICATIONS & SUGGESTIONS
+# STEP 3 — NOTIFICATIONS & SUGGESTIONS (includes telemetry + search)
 # =============================================================================
-$script:CurrentStep = 4
+$script:CurrentStep = 3
 Initialize-ErrorLog
 Write-OverallProgress -Status "Notifications & Suggestions" -SubPercent 0
-Write-StepBanner -Step 4 -Total 5 -Title "Notifications & Suggestions"
+Write-StepBanner -Step 3 -Total 4 -Title "Notifications & Suggestions"
 
-Write-SubProgress -Activity "Notifications" -Status "Disabling notification banners..." -PercentComplete 15
+Write-SubProgress -Activity "Notifications" -Status "Disabling notification banners..." -PercentComplete 10
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ToastEnabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'LockScreenToastEnabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ShowNotificationBadge' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings' -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -Value 0
 
-Write-SubProgress -Activity "Notifications" -Status "Disabling lock screen tips & fun facts..." -PercentComplete 35
+Write-SubProgress -Activity "Notifications" -Status "Disabling lock screen tips & fun facts..." -PercentComplete 25
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-338387Enabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'RotatingLockScreenOverlayEnabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'RotatingLockScreenEnabled' -Value 0
 
-Write-SubProgress -Activity "Notifications" -Status "Disabling welcome experience & setup suggestions..." -PercentComplete 55
+Write-SubProgress -Activity "Notifications" -Status "Disabling welcome experience & setup suggestions..." -PercentComplete 40
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-310093Enabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-338389Enabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SilentInstalledAppsEnabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'OemPreInstalledAppsEnabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'PreInstalledAppsEnabled' -Value 0
 
-Write-SubProgress -Activity "Notifications" -Status "Disabling Settings suggestions & ads..." -PercentComplete 75
+Write-SubProgress -Activity "Notifications" -Status "Disabling Settings suggestions & ads..." -PercentComplete 55
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-338393Enabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-353694Enabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-353696Enabled' -Value 0
@@ -689,10 +837,29 @@ Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliv
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SystemPaneSuggestionsEnabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SoftLandingEnabled' -Value 0
 
-Write-SubProgress -Activity "Notifications" -Status "Disabling tips & tricks notifications..." -PercentComplete 92
+Write-SubProgress -Activity "Notifications" -Status "Disabling tips & tricks notifications..." -PercentComplete 68
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-338388Enabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SubscribedContent-338389Enabled' -Value 0
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' -Name 'ScoobeSystemSettingEnabled' -Value 0
+
+Write-SubProgress -Activity "Notifications" -Status "Disabling Bing search & Cortana in Windows Search..." -PercentComplete 78
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'DisableWebSearch'         -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'ConnectedSearchUseWeb'    -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'AllowCortana'             -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' -Name 'AllowSearchToUseLocation' -Value 0
+Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Search'  -Name 'BingSearchEnabled'          -Value 0
+Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Search'  -Name 'CortanaConsent'             -Value 0
+Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Search'  -Name 'SearchboxTaskbarMode'       -Value 1
+
+Write-SubProgress -Activity "Notifications" -Status "Disabling telemetry & diagnostic data..." -PercentComplete 88
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name 'AllowTelemetry'                 -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name 'AllowDeviceNameInTelemetry'     -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name 'LimitDiagnosticLogCollection'   -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name 'LimitDumpCollection'            -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name 'DoNotShowFeedbackNotifications' -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name 'AllowCommercialDataPipeline'    -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' -Name 'Enabled' -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy'         -Name 'TailoredExperiencesWithDiagnosticDataEnabled' -Value 0
 
 Write-SubProgress -Activity "Notifications" -Status "Stopping notification & telemetry services..." -PercentComplete 96
 Stop-AndDisableService -Name 'WpnService'      | Out-Null
@@ -706,88 +873,264 @@ Write-OverallProgress -Status "Notifications & Suggestions complete" -SubPercent
 Write-ResultOK "Notifications & Suggestions"
 
 # =============================================================================
-# STEP 5 — AI REMOVAL (SYSTEM + BROWSERS + APPS)
+# STEP 4 — AI REMOVAL (SYSTEM + BROWSERS + APPS)
+# -----------------------------------------------------------------------------
+# AI section inspired by https://github.com/marcostolosa
 # =============================================================================
-$script:CurrentStep = 5
+$script:CurrentStep = 4
 Initialize-ErrorLog
 Write-OverallProgress -Status "AI Removal" -SubPercent 0
-Write-StepBanner -Step 5 -Total 5 -Title "AI Removal"
+Write-StepBanner -Step 4 -Total 4 -Title "AI Removal"
+Write-ResultInfo "AI section inspired by https://github.com/marcostolosa"
 
-Write-SubProgress -Activity "AI Removal" -Status "Disabling Windows Copilot..." -PercentComplete 10
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -Value 1
-Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowCopilotButton' -Value 0
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'DisableAIDataAnalysis' -Value 1
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'AllowRecallEnablement' -Value 0
+# -----------------------------------------------------------------------------
+# 4.1  Windows Copilot & Recall policies (HKLM + HKCU)
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling Windows Copilot & Recall policies..." -PercentComplete 5
+$aiPolicyHives = @('HKLM:\SOFTWARE\Policies\Microsoft\Windows', 'HKCU:\SOFTWARE\Policies\Microsoft\Windows')
+foreach ($h in $aiPolicyHives) {
+    Set-RegDword -Path "$h\WindowsCopilot" -Name 'TurnOffWindowsCopilot'           -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'DisableAIDataAnalysis'           -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'AllowAIDataAnalysis'             -Value 0
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'AllowRecallEnablement'           -Value 0
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'DisableClickToDo'                -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'TurnOffSavingSnapshots'          -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'DisableSettingsAgent'            -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'DisableAgentConnectors'          -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'DisableAgentWorkspaces'          -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'DisableRemoteAgentConnectors'    -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'DisableRecall'                   -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'TurnOffWindowsRecall'            -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'DisableCopilot'                  -Value 1
+    Set-RegDword -Path "$h\WindowsAI"      -Name 'TurnOffCopilot'                  -Value 1
+    Set-RegDword -Path "$h\Windows\Copilot" -Name 'DisableAIDataAnalysis'          -Value 1
+    Set-RegDword -Path "$h\Windows\Copilot" -Name 'AllowAIDataAnalysis'            -Value 0
+    Set-RegDword -Path "$h\Windows\Copilot" -Name 'DisableCopilot'                 -Value 1
+    Set-RegDword -Path "$h\Windows\Copilot" -Name 'TurnOffCopilot'                 -Value 1
+}
+foreach ($root in @('HKLM:\SOFTWARE','HKCU:\SOFTWARE')) {
+    Set-RegDword  -Path "$root\Microsoft\Windows\Shell\Copilot\BingChat" -Name 'IsUserEligible'       -Value 0
+    Set-RegDword  -Path "$root\Microsoft\Windows\Shell\Copilot"          -Name 'IsCopilotAvailable'    -Value 0
+    Set-RegString -Path "$root\Microsoft\Windows\Shell\Copilot"          -Name 'CopilotDisabledReason' -Value 'FeatureIsDisabled'
+}
+Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsCopilot' -Name 'AllowCopilotRuntime' -Value 0
 
-Write-SubProgress -Activity "AI Removal" -Status "Disabling Windows Recall..." -PercentComplete 22
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'DisableRecall' -Value 1
-Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'TurnOffWindowsRecall' -Value 1
-$recallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-Set-RegDword -Path $recallKey -Name 'DisableAIDataAnalysis' -Value 1
+# -----------------------------------------------------------------------------
+# 4.2  Copilot runtime / telemetry deletions
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Removing Copilot runtime & telemetry keys..." -PercentComplete 12
+Remove-RegKey   -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsAI\LastConfiguration'
+Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\Shell\Copilot' -Name 'CopilotLogonTelemetryTime'
+Remove-RegKey   -Path 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\Microsoft.Copilot_8wekyb3d8bbwe\Copilot.StartupTaskId'
+Remove-RegKey   -Path 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe\WebViewHostStartupId'
+Remove-RegValue -Path 'HKCU:\Software\Microsoft\Copilot' -Name 'WakeApp'
 
-Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in Microsoft Edge..." -PercentComplete 35
+# -----------------------------------------------------------------------------
+# 4.3  Capability & consent (microphone, systemAIModels, generativeAI)
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Denying AI capability & consent..." -PercentComplete 18
+Set-RegString -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\Microsoft.Copilot_8wekyb3d8bbwe'             -Name 'Value' -Value 'Deny'
+Set-RegString -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe'    -Name 'Value' -Value 'Deny'
+Set-RegString -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\systemAIModels'                                          -Name 'Value' -Value 'Deny'
+Set-RegDword  -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\Capabilities\systemAIModels'                                          -Name 'RecordUsageData' -Value 0
+Set-RegString -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\generativeAI'                                           -Name 'Value' -Value 'Deny'
+Set-RegString -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\systemAIModels'                                         -Name 'Value' -Value 'Deny'
+Set-RegDword  -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' -Name 'LetAppsAccessGenerativeAI'  -Value 2
+Set-RegDword  -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' -Name 'LetAppsAccessSystemAIModels' -Value 2
+Set-RegDword  -Path 'HKCU:\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps' -Name 'AgentActivationEnabled' -Value 0
+Set-RegDword  -Path 'HKCU:\Software\Microsoft\input\Settings' -Name 'InsightsEnabled' -Value 0
+Set-RegDword  -Path 'HKCU:\Software\Microsoft\Windows\Shell\ClickToDo' -Name 'DisableClickToDo' -Value 1
+
+# -----------------------------------------------------------------------------
+# 4.4  Microsoft Edge AI
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in Microsoft Edge..." -PercentComplete 25
 $edgePolicies = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
-Set-RegDword -Path $edgePolicies -Name 'CopilotCDPEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'CopilotModeEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'DiscoverPageContextEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'ComposeInlineEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'EdgeAIServicesEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'HubsSidebarEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'ShowRecommendationsEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'BingChatEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'NewTabPageContentEnabled' -Value 0
+Set-RegDword -Path $edgePolicies -Name 'CopilotCDPEnabled'           -Value 0
+Set-RegDword -Path $edgePolicies -Name 'CopilotModeEnabled'          -Value 0
+Set-RegDword -Path $edgePolicies -Name 'DiscoverPageContextEnabled'  -Value 0
+Set-RegDword -Path $edgePolicies -Name 'ComposeInlineEnabled'        -Value 0
+Set-RegDword -Path $edgePolicies -Name 'EdgeAIServicesEnabled'       -Value 0
+Set-RegDword -Path $edgePolicies -Name 'HubsSidebarEnabled'          -Value 0
+Set-RegDword -Path $edgePolicies -Name 'ShowRecommendationsEnabled'  -Value 0
+Set-RegDword -Path $edgePolicies -Name 'BingChatEnabled'             -Value 0
+Set-RegDword -Path $edgePolicies -Name 'NewTabPageContentEnabled'    -Value 0
 Set-RegDword -Path $edgePolicies -Name 'PersonalizationReportingEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'UserFeedbackAllowed' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'EdgeCollectionsEnabled' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'WebWidgetAllowed' -Value 0
-Set-RegDword -Path $edgePolicies -Name 'SearchbarAllowed' -Value 0
+Set-RegDword -Path $edgePolicies -Name 'UserFeedbackAllowed'         -Value 0
+Set-RegDword -Path $edgePolicies -Name 'EdgeCollectionsEnabled'      -Value 0
+Set-RegDword -Path $edgePolicies -Name 'WebWidgetAllowed'            -Value 0
+Set-RegDword -Path $edgePolicies -Name 'SearchbarAllowed'            -Value 0
+Set-RegDword -Path $edgePolicies -Name 'CopilotCDPPageContext'                    -Value 0
+Set-RegDword -Path $edgePolicies -Name 'CopilotPageContext'                       -Value 0
+Set-RegDword -Path $edgePolicies -Name 'EdgeEntraCopilotPageContext'              -Value 0
+Set-RegDword -Path $edgePolicies -Name 'Microsoft365CopilotChatIconEnabled'       -Value 0
+Set-RegDword -Path $edgePolicies -Name 'EdgeHistoryAISearchEnabled'               -Value 0
+Set-RegDword -Path $edgePolicies -Name 'GenAILocalFoundationalModelSettings'      -Value 1
+Set-RegDword -Path $edgePolicies -Name 'BuiltInAIAPIsEnabled'                     -Value 0
+Set-RegDword -Path $edgePolicies -Name 'AIGenThemesEnabled'                       -Value 0
+Set-RegDword -Path $edgePolicies -Name 'DevToolsGenAiSettings'                    -Value 2
+Set-RegDword -Path $edgePolicies -Name 'ShareBrowsingHistoryWithCopilotSearchAllowed' -Value 0
 
-Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in Google Chrome..." -PercentComplete 50
-$chromePolicies = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
-Set-RegDword -Path $chromePolicies -Name 'GeminiSettings' -Value 0
-Set-RegDword -Path $chromePolicies -Name 'GenAiDefaultSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'HelpMeWriteSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'TabOrganizationSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'AutofillPredictionSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'CreateThemesSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'HistorySearchSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'ComposeSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'DevToolsGenAiSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'AIInfoSettings' -Value 2
-Set-RegDword -Path $chromePolicies -Name 'AIPromptApiSettings' -Value 2
-
-Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in Brave..." -PercentComplete 62
-$bravePolicies = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'
-Set-RegDword -Path $bravePolicies -Name 'BraveAIChatEnabled' -Value 0
-Set-RegDword -Path $bravePolicies -Name 'BraveRewardsDisabled' -Value 1
-Set-RegDword -Path $bravePolicies -Name 'BraveWalletDisabled' -Value 1
-Set-RegDword -Path $bravePolicies -Name 'BraveVPNDisabled' -Value 1
-Set-RegDword -Path $bravePolicies -Name 'BraveLeoEnabled' -Value 0
-Set-RegDword -Path $bravePolicies -Name 'BraveSummarizerEnabled' -Value 0
-
-Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in Firefox..." -PercentComplete 72
-$ffPolicies = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
-Set-RegDword -Path $ffPolicies -Name 'DisableAIChat' -Value 1
-Set-RegDword -Path $ffPolicies -Name 'AIChatEnabled' -Value 0
-Set-RegDword -Path $ffPolicies -Name 'DisableFirefoxStudies' -Value 1
-Set-RegDword -Path $ffPolicies -Name 'DisableTelemetry' -Value 1
-Set-RegDword -Path $ffPolicies -Name 'UserMessaging' -Value 0
-Set-RegDword -Path $ffPolicies -Name 'DisablePocket' -Value 1
-Set-RegDword -Path $ffPolicies -Name 'DisableDefaultBrowserAgent' -Value 1
-
-Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in other apps..." -PercentComplete 82
-$aiPolicies = @(
-    'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI',
-    'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Copilot'
-)
-foreach ($p in $aiPolicies) {
-    Set-RegDword -Path $p -Name 'DisableAIDataAnalysis' -Value 1
-    Set-RegDword -Path $p -Name 'AllowAIDataAnalysis' -Value 0
-    Set-RegDword -Path $p -Name 'DisableCopilot' -Value 1
-    Set-RegDword -Path $p -Name 'TurnOffCopilot' -Value 1
+Write-SubProgress -Activity "AI Removal" -Status "Disabling Edge Copilot flags (Local State)..." -PercentComplete 30
+Stop-ProcessByName -Names @('msedge')
+$edgeLocalState = "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Local State"
+if (Test-Path $edgeLocalState) {
+    try {
+        $rawJson = Get-Content -Path $edgeLocalState -Raw -ErrorAction Stop
+        $jsonObj = $rawJson.Replace('""', '"_empty"') | ConvertFrom-Json -ErrorAction Stop
+        if (-not ($jsonObj.browser.PSObject.Properties.Name -contains 'enabled_labs_experiments')) {
+            $jsonObj.browser | Add-Member -MemberType NoteProperty -Name 'enabled_labs_experiments' -Value @()
+        }
+        $edgeFlags = @('edge-copilot-mode@2','edge-ntp-composer@2','edge-compose@2')
+        foreach ($f in $edgeFlags) {
+            if ($jsonObj.browser.enabled_labs_experiments -notcontains $f) {
+                $jsonObj.browser.enabled_labs_experiments += $f
+            }
+        }
+        $newRawJson = ($jsonObj | ConvertTo-Json -Compress -Depth 10).Replace('"_empty"', '""')
+        Set-Content -Path $edgeLocalState -Value $newRawJson -Encoding UTF8 -Force
+    } catch {
+        Add-ErrLog "Edge Local State flags: $($_.Exception.Message)"
+    }
+} else {
+    Write-ResultSkip "Edge Local State not found — open Edge once and re-run"
 }
 
-Write-SubProgress -Activity "AI Removal" -Status "Stopping and disabling all AI services..." -PercentComplete 90
+# -----------------------------------------------------------------------------
+# 4.5  Google Chrome AI
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in Google Chrome..." -PercentComplete 36
+$chromePolicies = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+Set-RegDword -Path $chromePolicies -Name 'GeminiSettings'             -Value 0
+Set-RegDword -Path $chromePolicies -Name 'GenAiDefaultSettings'       -Value 2
+Set-RegDword -Path $chromePolicies -Name 'HelpMeWriteSettings'        -Value 2
+Set-RegDword -Path $chromePolicies -Name 'TabOrganizationSettings'    -Value 2
+Set-RegDword -Path $chromePolicies -Name 'AutofillPredictionSettings' -Value 2
+Set-RegDword -Path $chromePolicies -Name 'CreateThemesSettings'       -Value 2
+Set-RegDword -Path $chromePolicies -Name 'HistorySearchSettings'      -Value 2
+Set-RegDword -Path $chromePolicies -Name 'ComposeSettings'            -Value 2
+Set-RegDword -Path $chromePolicies -Name 'DevToolsGenAiSettings'      -Value 2
+Set-RegDword -Path $chromePolicies -Name 'AIInfoSettings'             -Value 2
+Set-RegDword -Path $chromePolicies -Name 'AIPromptApiSettings'        -Value 2
+
+# -----------------------------------------------------------------------------
+# 4.6  Brave AI
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in Brave..." -PercentComplete 42
+$bravePolicies = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'
+Set-RegDword -Path $bravePolicies -Name 'BraveAIChatEnabled'      -Value 0
+Set-RegDword -Path $bravePolicies -Name 'BraveRewardsDisabled'    -Value 1
+Set-RegDword -Path $bravePolicies -Name 'BraveWalletDisabled'     -Value 1
+Set-RegDword -Path $bravePolicies -Name 'BraveVPNDisabled'        -Value 1
+Set-RegDword -Path $bravePolicies -Name 'BraveLeoEnabled'         -Value 0
+Set-RegDword -Path $bravePolicies -Name 'BraveSummarizerEnabled'  -Value 0
+
+# -----------------------------------------------------------------------------
+# 4.7  Firefox AI
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling AI in Firefox..." -PercentComplete 48
+$ffPolicies = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
+Set-RegDword -Path $ffPolicies -Name 'DisableAIChat'              -Value 1
+Set-RegDword -Path $ffPolicies -Name 'AIChatEnabled'              -Value 0
+Set-RegDword -Path $ffPolicies -Name 'DisableFirefoxStudies'      -Value 1
+Set-RegDword -Path $ffPolicies -Name 'DisableTelemetry'           -Value 1
+Set-RegDword -Path $ffPolicies -Name 'UserMessaging'              -Value 0
+Set-RegDword -Path $ffPolicies -Name 'DisablePocket'              -Value 1
+Set-RegDword -Path $ffPolicies -Name 'DisableDefaultBrowserAgent' -Value 1
+
+# -----------------------------------------------------------------------------
+# 4.8  Microsoft Office AI
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling Office AI & content safety..." -PercentComplete 55
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\training\general'                  -Name 'disabletraining'                     -Value 1
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\training\specific\adaptivefloatie'  -Name 'disabletrainingofadaptivefloatie'     -Value 1
+Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\office\16.0\common\privacy' -Name 'controllerconnectedservicesenabled' -Value 2
+Set-RegDword -Path 'HKCU:\Software\Policies\Microsoft\office\16.0\common\privacy' -Name 'usercontentdisabled'                -Value 2
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Office\16.0\Word\Options'                -Name 'EnableCopilot'              -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Office\16.0\Excel\Options'               -Name 'EnableCopilot'              -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Office\16.0\OneNote\Options\Copilot'     -Name 'CopilotEnabled'             -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Office\16.0\OneNote\Options\Copilot'     -Name 'CopilotNotebooksEnabled'    -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Office\16.0\OneNote\Options\Copilot'     -Name 'CopilotSkittleEnabled'      -Value 0
+$officeSafetyPaths = @(
+    'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\contentsafety\general',
+    'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\contentsafety\specific\alternativetext',
+    'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\contentsafety\specific\imagequestionandanswering',
+    'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\contentsafety\specific\promptassistance',
+    'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\contentsafety\specific\rewrite',
+    'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\contentsafety\specific\summarization',
+    'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\contentsafety\specific\summarizationwithreferences',
+    'HKLM:\SOFTWARE\Policies\Microsoft\office\16.0\common\ai\contentsafety\specific\texttotable'
+)
+foreach ($p in $officeSafetyPaths) {
+    Set-RegDword -Path $p -Name 'disablecontentsafety' -Value 1
+}
+
+# -----------------------------------------------------------------------------
+# 4.9  Paint AI
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling Paint AI..." -PercentComplete 62
+$paintPolicies = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint'
+Set-RegDword -Path $paintPolicies -Name 'DisableImageCreator'     -Value 1
+Set-RegDword -Path $paintPolicies -Name 'DisableCocreator'        -Value 1
+Set-RegDword -Path $paintPolicies -Name 'DisableGenerativeFill'   -Value 1
+Set-RegDword -Path $paintPolicies -Name 'DisableGenerativeErase'  -Value 1
+Set-RegDword -Path $paintPolicies -Name 'DisableRemoveBackground' -Value 1
+
+# -----------------------------------------------------------------------------
+# 4.10  Search box, taskbar & notification Copilot surfaces
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling Copilot search/taskbar surfaces..." -PercentComplete 68
+Set-RegDword -Path 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name 'DisableSearchBoxSuggestions'   -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowCopilotButton' -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarCompanion'  -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings' -Name 'AutoOpenCopilotLargeScreens' -Value 0
+Set-RegString -Path 'HKCU:\Software\Microsoft\Windows\Shell\BrandedKey' -Name 'BrandedKeyChoiceType' -Value 'Search'
+Set-RegString -Path 'HKCU:\Software\Microsoft\Windows\Shell\BrandedKey' -Name 'AppAumid'             -Value ' '
+Set-RegString -Path 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\CopilotKey' -Name 'SetCopilotHardwareKey' -Value ' '
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband\AuxilliaryPins' -Name 'CopilotPWAPin' -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband\AuxilliaryPins' -Name 'RecallPin'     -Value 0
+
+# -----------------------------------------------------------------------------
+# 4.11  Input personalization / typing data harvesting
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling typing-data harvesting..." -PercentComplete 73
+Set-RegDword -Path 'HKCU:\Software\Microsoft\InputPersonalization'                 -Name 'RestrictImplicitInkCollection'  -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\InputPersonalization'                 -Name 'RestrictImplicitTextCollection' -Value 1
+Set-RegDword -Path 'HKCU:\Software\Microsoft\InputPersonalization\TrainedDataStore' -Name 'HarvestContacts'              -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CPSS\Store\InkingAndTypingPersonalization' -Name 'Value' -Value 0
+
+# -----------------------------------------------------------------------------
+# 4.12  Background apps, settings sync, CloudContent
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling Copilot background apps & sync..." -PercentComplete 78
+foreach ($app in @('Microsoft.Copilot_8wekyb3d8bbwe','Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe')) {
+    Set-RegDword -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\$app" -Name 'DisabledByUser' -Value 1
+    Set-RegDword -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\$app" -Name 'Disabled'       -Value 1
+    Set-RegDword -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\$app" -Name 'SleepDisabled'  -Value 1
+}
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SettingSync\WindowsSettingHandlers' -Name 'A9HomeContentEnabled' -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name 'DisableConsumerAccountStateContent' -Value 1
+Set-RegDword -Path 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe\WebViewHostStartupId' -Name 'State' -Value 1
+
+# -----------------------------------------------------------------------------
+# 4.13  Feature management (velocity) overrides
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Applying feature-management overrides..." -PercentComplete 82
+$velocityDisableIds = @(
+    '1853569164','4098520719','929719951',
+    '1546588812','203105932','2381287564','3189581453','3552646797',
+    '3389499533','4027803789','450471565',
+    '2283032206','502943886'
+)
+foreach ($id in $velocityDisableIds) {
+    Set-RegDword -Path "HKLM:\SYSTEM\ControlSet001\Control\FeatureManagement\Overrides\8\$id" -Name 'EnabledState' -Value 1
+}
+Set-RegDword -Path 'HKLM:\SYSTEM\ControlSet001\Control\FeatureManagement\Overrides\8\1646260367' -Name 'EnabledState' -Value 2
+
+# -----------------------------------------------------------------------------
+# 4.14  AI services
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Stopping and disabling all AI services..." -PercentComplete 88
 $aiServices = @(
     'WSAIFabricSvc',
     'WorkloadsSessionHost',
@@ -801,14 +1144,18 @@ $aiServices = @(
     'WindowsCopilot',
     'AIService'
 )
-foreach ($svc in $aiServices) {
-    Stop-AndDisableService -Name $svc | Out-Null
-}
+foreach ($svc in $aiServices) { Stop-AndDisableService -Name $svc | Out-Null }
 
-Write-SubProgress -Activity "AI Removal" -Status "Killing running AI processes..." -PercentComplete 93
+# -----------------------------------------------------------------------------
+# 4.15  AI processes
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Killing running AI processes..." -PercentComplete 91
 Stop-ProcessByName -Names @('WorkloadsSessionHost','WorkloadsSessionManager','CoPilotLibraryBroker','aihost','aimgr','AIXHost')
 
-Write-SubProgress -Activity "AI Removal" -Status "Disabling AI scheduled tasks..." -PercentComplete 95
+# -----------------------------------------------------------------------------
+# 4.16  AI scheduled tasks
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Disabling AI scheduled tasks..." -PercentComplete 93
 $aiTasks = @(
     '\Microsoft\Windows\Windows Copilot\*',
     '\Microsoft\Windows\WindowsAI\*',
@@ -821,7 +1168,6 @@ foreach ($t in $aiTasks) {
             ForEach-Object { Disable-ScheduledTask -TaskName $_.TaskName -ErrorAction SilentlyContinue | Out-Null }
     }
 }
-
 $recallTasks = @(
     'Microsoft\Windows\WindowsAI\Recall\PolicyConfiguration',
     'Microsoft\Windows\WindowsAI\Settings\InitialConfiguration'
@@ -833,7 +1179,10 @@ foreach ($tn in $recallTasks) {
     }
 }
 
-Write-SubProgress -Activity "AI Removal" -Status "Removing AI app packages..." -PercentComplete 97
+# -----------------------------------------------------------------------------
+# 4.17  AI app packages
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Removing AI app packages..." -PercentComplete 95
 $aiPackages = @(
     'Microsoft.Windows.Ai.Copilot.Provider',
     'Microsoft.Copilot',
@@ -846,6 +1195,56 @@ foreach ($pkg in $aiPackages) {
         Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue 2>$null
 }
 
+# -----------------------------------------------------------------------------
+# 4.18  Apply AI policies to all existing user hives
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Applying AI policies to all user hives..." -PercentComplete 97
+$userSidKeys = @(Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue |
+    Where-Object { $_.PSChildName -like 'S-1-5-21*' })
+foreach ($sidKey in $userSidKeys) {
+    $sid = $sidKey.PSChildName
+    $uRoot = "Registry::HKEY_USERS\$sid"
+    Set-RegDword -Path "$uRoot\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband\AuxilliaryPins" -Name 'CopilotPWAPin' -Value 0
+    Set-RegDword -Path "$uRoot\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband\AuxilliaryPins" -Name 'RecallPin'     -Value 0
+    Set-RegDword -Path "$uRoot\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"                  -Name 'DisableSearchBoxSuggestions' -Value 1
+    Set-RegDword -Path "$uRoot\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"                 -Name 'ShowCopilotButton'           -Value 0
+}
+
+# -----------------------------------------------------------------------------
+# 4.19  Apply AI policies to Default User hive (new profiles)
+# -----------------------------------------------------------------------------
+Write-SubProgress -Activity "AI Removal" -Status "Applying AI policies to Default User hive..." -PercentComplete 98
+[GC]::Collect()
+& reg.exe unload 'HKU\DefaultUser' 2>$null | Out-Null
+$defaultUserLoaded = $false
+try {
+    & reg.exe load 'HKU\DefaultUser' "$env:SystemDrive\Users\Default\NTUSER.DAT" 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { $defaultUserLoaded = $true }
+} catch { Add-ErrLog "DefaultUser hive load: $($_.Exception.Message)" }
+
+if ($defaultUserLoaded) {
+    $du = 'Registry::HKEY_USERS\DefaultUser'
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot" -Name 'TurnOffWindowsCopilot'        -Value 1
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"      -Name 'DisableAIDataAnalysis'        -Value 1
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"      -Name 'AllowRecallEnablement'        -Value 0
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"      -Name 'DisableClickToDo'             -Value 1
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"      -Name 'TurnOffSavingSnapshots'       -Value 1
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"      -Name 'DisableSettingsAgent'         -Value 1
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"      -Name 'DisableAgentConnectors'       -Value 1
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"      -Name 'DisableAgentWorkspaces'       -Value 1
+    Set-RegDword  -Path "$du\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"      -Name 'DisableRemoteAgentConnectors' -Value 1
+    Set-RegDword  -Path "$du\SOFTWARE\Microsoft\Windows\Shell\Copilot\BingChat"  -Name 'IsUserEligible'               -Value 0
+    Set-RegDword  -Path "$du\SOFTWARE\Microsoft\Windows\Shell\Copilot"           -Name 'IsCopilotAvailable'           -Value 0
+    Set-RegString -Path "$du\SOFTWARE\Microsoft\Windows\Shell\Copilot"           -Name 'CopilotDisabledReason'        -Value 'FeatureIsDisabled'
+    Set-RegString -Path "$du\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\Microsoft.Copilot_8wekyb3d8bbwe" -Name 'Value' -Value 'Deny'
+    Set-RegDword  -Path "$du\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps" -Name 'AgentActivationEnabled' -Value 0
+    Set-RegDword  -Path "$du\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"                         -Name 'ShowCopilotButton'      -Value 0
+    Set-RegDword  -Path "$du\Software\Microsoft\input\Settings"                                                  -Name 'InsightsEnabled'        -Value 0
+    [GC]::Collect()
+    & reg.exe unload 'HKU\DefaultUser' 2>$null | Out-Null
+}
+
+Write-SubProgress -Activity "AI Removal" -Status "AI Removal finishing..." -PercentComplete 100
 Write-ErrorSummary
 Complete-SubProgress -Activity "AI Removal"
 Write-OverallProgress -Status "AI Removal complete" -SubPercent 100
@@ -877,7 +1276,7 @@ Write-Host ($indent + "│" + (" " * $padT)) -NoNewline -ForegroundColor DarkCya
 Write-RGB $titleTxt $script:Color.TITLE -NoNewline
 Write-Host ((" " * ($innerW - $padT - $titleTxt.Length)) + "│") -ForegroundColor DarkCyan
 
-$subTxt = "All tasks complete"
+$subTxt = "All debloat tasks complete"
 $padS = [Math]::Max(0, [Math]::Floor(($innerW - $subTxt.Length) / 2))
 Write-Host ($indent + "│" + (" " * $padS)) -NoNewline -ForegroundColor DarkCyan
 Write-RGB $subTxt $script:Color.GRAY -NoNewline
@@ -905,11 +1304,10 @@ function Write-SummaryRow {
     Write-Host " │" -ForegroundColor DarkCyan
 }
 
-Write-SummaryRow -Number "01" -Name "Taskbar Cleanup"           -Status "OK" -Width $innerW
-Write-SummaryRow -Number "02" -Name "Start Menu Cleanup"       -Status "OK" -Width $innerW
-Write-SummaryRow -Number "03" -Name "File Explorer Cleanup"    -Status "OK" -Width $innerW
-Write-SummaryRow -Number "04" -Name "Notifications & Suggest." -Status "OK" -Width $innerW
-Write-SummaryRow -Number "05" -Name "AI Removal"               -Status "OK" -Width $innerW
+Write-SummaryRow -Number "01" -Name "AppX Package Removal"     -Status "OK" -Width $innerW
+Write-SummaryRow -Number "02" -Name "UI Cleanup"               -Status "OK" -Width $innerW
+Write-SummaryRow -Number "03" -Name "Notifications & Suggest." -Status "OK" -Width $innerW
+Write-SummaryRow -Number "04" -Name "AI Removal"               -Status "OK" -Width $innerW
 
 Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
