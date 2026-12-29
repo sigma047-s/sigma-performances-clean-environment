@@ -1,13 +1,14 @@
 #Requires -RunAsAdministrator
 
 # =============================================================================
-# SIGMA PERFORMANCES — DEBLOAT (v9.3)
+# SIGMA PERFORMANCES — DEBLOAT (v9.4)
 # -----------------------------------------------------------------------------
 # Steps:
 #   1. AppX Package Removal      (provisioned & installed bloatware)
 #   2. UI Cleanup                (Taskbar + Start Menu + File Explorer)
 #   3. Notifications & Suggestions
 #   4. AI Removal                (Copilot, Recall, Edge/Chrome/Brave/Firefox/Office AI)
+#   5. "Pick an app" Popup Fix   (NoNewAppAlert + default-app prompt suppression)
 #
 # Installability is preserved: Microsoft Store, winget/App Installer, VCLibs,
 # UI.Xaml, .NET Native Framework/Runtime, WebView2, WindowsAppRuntime,
@@ -19,7 +20,7 @@
 #   • Hide All Apps launcher — https://github.com/rayraylalonde-sys/Hide-All-Apps_Windows-_11
 # =============================================================================
 
-$script:TotalSteps  = 4
+$script:TotalSteps  = 5
 $script:CurrentStep = 0
 $script:ScriptStart = Get-Date
 
@@ -383,6 +384,7 @@ Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
     "  02   UI Cleanup               →  Taskbar + Start Menu + File Explorer + folder/context tweaks"
     "  03   Notifications & Suggestions →  banners, lock screen, tips, search, telemetry"
     "  04   AI Removal               →  Copilot, Recall, Edge/Chrome/Brave/Firefox/Office AI"
+    "  05   Pick-an-App Popup Fix    →  disables 'new app installed' / default-app prompts"
 ) -AccentColor $script:Color.WARN
 
 Write-Panel -Title "CREDITS" -Body @(
@@ -411,7 +413,7 @@ Write-Host ""
 $script:CurrentStep = 1
 Initialize-ErrorLog
 Write-OverallProgress -Status "AppX Package Removal" -SubPercent 0
-Write-StepBanner -Step 1 -Total 4 -Title "AppX Package Removal"
+Write-StepBanner -Step 1 -Total 5 -Title "AppX Package Removal"
 
 Write-ResultInfo "Preserving Store, winget, VCLibs, UI.Xaml, .NET Native, WebView2, WindowsAppRuntime."
 
@@ -555,7 +557,7 @@ Write-ResultOK "AppX Package Removal"
 $script:CurrentStep = 2
 Initialize-ErrorLog
 Write-OverallProgress -Status "UI Cleanup" -SubPercent 0
-Write-StepBanner -Step 2 -Total 4 -Title "UI Cleanup"
+Write-StepBanner -Step 2 -Total 5 -Title "UI Cleanup"
 
 # ---------- 2a. Taskbar ----------
 Write-SubProgress -Activity "UI Cleanup" -Status "Taskbar: badges & notifications..." -PercentComplete 5
@@ -617,10 +619,6 @@ Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Exp
 Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuMorePrograms' -Value 1
 
 # ---------- All Programs launcher shortcut ----------
-# When All Apps is hidden, users can still access their apps via a
-# "All Programs" shortcut that opens shell:AppsFolder. This is placed on the
-# Desktop and also copied into the Start Menu Programs folder so it can be
-# found via Start search and pinned to Start.
 Write-SubProgress -Activity "UI Cleanup" -Status "Start: creating 'All Programs' launcher shortcut..." -PercentComplete 49
 try {
     $desktopPath       = [Environment]::GetFolderPath("Desktop")
@@ -809,7 +807,7 @@ Write-ResultOK "UI Cleanup"
 $script:CurrentStep = 3
 Initialize-ErrorLog
 Write-OverallProgress -Status "Notifications & Suggestions" -SubPercent 0
-Write-StepBanner -Step 3 -Total 4 -Title "Notifications & Suggestions"
+Write-StepBanner -Step 3 -Total 5 -Title "Notifications & Suggestions"
 
 Write-SubProgress -Activity "Notifications" -Status "Disabling notification banners..." -PercentComplete 10
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ToastEnabled' -Value 0
@@ -880,7 +878,7 @@ Write-ResultOK "Notifications & Suggestions"
 $script:CurrentStep = 4
 Initialize-ErrorLog
 Write-OverallProgress -Status "AI Removal" -SubPercent 0
-Write-StepBanner -Step 4 -Total 4 -Title "AI Removal"
+Write-StepBanner -Step 4 -Total 5 -Title "AI Removal"
 Write-ResultInfo "AI section inspired by https://github.com/marcostolosa"
 
 # -----------------------------------------------------------------------------
@@ -1251,6 +1249,114 @@ Write-OverallProgress -Status "AI Removal complete" -SubPercent 100
 Write-ResultOK "AI Removal"
 
 # =============================================================================
+# STEP 5 — PICK-AN-APP POPUP FIX
+# -----------------------------------------------------------------------------
+# Suppresses:
+#   • "New app installed" / default-app confirmation prompts
+#   • "Pick an app" dialog for unassociated file types and protocols
+#   • Copilot / ms-copilot protocol association prompts
+#
+# Policies applied (HKLM + HKCU + all loaded user hives + Default User):
+#   NoNewAppAlert                  = 1   (do not show new-app notification)
+#   NoOpenWith                     = 1   (no "How do you want to open this?" dialog)
+#   DisableSearchBoxSuggestions    = 1   (already set in AI section, reinforced)
+#   NoInternetOpenWith             = 1   (no "Look for an app in the Store" prompt)
+#
+# Note: NoOpenWith = 1 prevents Windows from prompting for an association when
+# a file has no default app. If you WANT to assign a default app manually later,
+# temporarily set NoOpenWith to 0, pick the app, then set it back to 1.
+# =============================================================================
+$script:CurrentStep = 5
+Initialize-ErrorLog
+Write-OverallProgress -Status "Pick-an-App Popup Fix" -SubPercent 0
+Write-StepBanner -Step 5 -Total 5 -Title "Pick-an-App Popup Fix"
+
+$explorerPolicyHives = @(
+    'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer',
+    'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Explorer',
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer',
+    'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+)
+
+Write-SubProgress -Activity "Pick-an-App Fix" -Status "Setting NoNewAppAlert & NoOpenWith policies..." -PercentComplete 15
+foreach ($h in $explorerPolicyHives) {
+    Set-RegDword -Path $h -Name 'NoNewAppAlert'   -Value 1
+    Set-RegDword -Path $h -Name 'NoOpenWith'      -Value 1
+    Set-RegDword -Path $h -Name 'NoInternetOpenWith' -Value 1
+}
+
+Write-SubProgress -Activity "Pick-an-App Fix" -Status "Suppressing new-app / default-app prompts..." -PercentComplete 35
+# Disable the "new app installed" toast & default-app confirmation surfaces
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowSyncProviderNotifications' -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowDefaultAppPrompt'        -Value 0
+Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ShowNotificationBadge'      -Value 0
+Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'NoToastApplicationNotification' -Value 1
+Set-RegDword -Path 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'NoToastApplicationNotification' -Value 1
+
+Write-SubProgress -Activity "Pick-an-App Fix" -Status "Disabling ms-copilot & AI protocol prompts..." -PercentComplete 55
+# ms-copilot / copilot protocol association prompts (commonly reported "Pick an app")
+Set-RegString -Path 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\ms-copilot\UserChoice' -Name 'ProgId' -Value ''
+Remove-RegKey  -Path 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\ms-copilot'
+Remove-RegKey  -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Shell\Associations\UrlAssociations\ms-copilot'
+Set-RegDword   -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' -Name 'TurnOffWindowsCopilot' -Value 1
+
+Write-SubProgress -Activity "Pick-an-App Fix" -Status "Clearing stale OpenWith & association cache..." -PercentComplete 70
+Remove-RegKey -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.*'
+Remove-RegValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts' -Name 'OpenWithList'
+# Reset the "Open with" picker cache (safe — Windows rebuilds it)
+$openWithCache = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts'
+try {
+    if (Test-Path $openWithCache) {
+        Get-ChildItem -Path $openWithCache -ErrorAction SilentlyContinue | ForEach-Object {
+            Remove-ItemProperty -Path $_.PSPath -Name 'OpenWithList'   -Force -ErrorAction SilentlyContinue
+            Remove-ItemProperty -Path $_.PSPath -Name 'OpenWithProgids' -Force -ErrorAction SilentlyContinue
+        }
+    }
+} catch { Add-ErrLog "OpenWith cache : $($_.Exception.Message)" }
+
+Write-SubProgress -Activity "Pick-an-App Fix" -Status "Applying to all loaded user hives..." -PercentComplete 85
+$userSidKeys2 = @(Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue |
+    Where-Object { $_.PSChildName -like 'S-1-5-21*' })
+foreach ($sidKey in $userSidKeys2) {
+    $sid = $sidKey.PSChildName
+    $uRoot = "Registry::HKEY_USERS\$sid"
+    Set-RegDword -Path "$uRoot\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" -Name 'NoNewAppAlert'     -Value 1
+    Set-RegDword -Path "$uRoot\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" -Name 'NoOpenWith'        -Value 1
+    Set-RegDword -Path "$uRoot\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" -Name 'NoInternetOpenWith' -Value 1
+    Set-RegDword -Path "$uRoot\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -Name 'ShowDefaultAppPrompt' -Value 0
+}
+
+Write-SubProgress -Activity "Pick-an-App Fix" -Status "Applying to Default User hive..." -PercentComplete 95
+[GC]::Collect()
+& reg.exe unload 'HKU\DefaultUser' 2>$null | Out-Null
+$duLoaded = $false
+try {
+    & reg.exe load 'HKU\DefaultUser' "$env:SystemDrive\Users\Default\NTUSER.DAT" 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { $duLoaded = $true }
+} catch { Add-ErrLog "DefaultUser (step5) load: $($_.Exception.Message)" }
+
+if ($duLoaded) {
+    $du = 'Registry::HKEY_USERS\DefaultUser'
+    Set-RegDword -Path "$du\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" -Name 'NoNewAppAlert'     -Value 1
+    Set-RegDword -Path "$du\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" -Name 'NoOpenWith'        -Value 1
+    Set-RegDword -Path "$du\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" -Name 'NoInternetOpenWith' -Value 1
+    Set-RegDword -Path "$du\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -Name 'ShowDefaultAppPrompt' -Value 0
+    [GC]::Collect()
+    & reg.exe unload 'HKU\DefaultUser' 2>$null | Out-Null
+}
+
+Write-SubProgress -Activity "Pick-an-App Fix" -Status "Broadcasting policy change..." -PercentComplete 99
+try {
+    # Tell Explorer to re-read policy without a full logoff
+    & gpupdate /target:computer /force 2>$null | Out-Null
+} catch { Add-ErrLog "gpupdate : $($_.Exception.Message)" }
+
+Write-ErrorSummary
+Complete-SubProgress -Activity "Pick-an-App Fix"
+Write-OverallProgress -Status "Pick-an-App Popup Fix complete" -SubPercent 100
+Write-ResultOK "Pick-an-App Popup Fix"
+
+# =============================================================================
 # FINAL SUMMARY
 # =============================================================================
 Reset-AllProgress
@@ -1308,6 +1414,7 @@ Write-SummaryRow -Number "01" -Name "AppX Package Removal"     -Status "OK" -Wid
 Write-SummaryRow -Number "02" -Name "UI Cleanup"               -Status "OK" -Width $innerW
 Write-SummaryRow -Number "03" -Name "Notifications & Suggest." -Status "OK" -Width $innerW
 Write-SummaryRow -Number "04" -Name "AI Removal"               -Status "OK" -Width $innerW
+Write-SummaryRow -Number "05" -Name "Pick-an-App Popup Fix"    -Status "OK" -Width $innerW
 
 Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
