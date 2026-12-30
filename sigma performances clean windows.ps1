@@ -1,13 +1,14 @@
 #Requires -RunAsAdministrator
 
 # =============================================================================
-# SIGMA PERFORMANCES — DEBLOAT (v9.3)
+# SIGMA PERFORMANCES — DEBLOAT (v9.4)
 # -----------------------------------------------------------------------------
 # Steps:
 #   1. AppX Package Removal      (provisioned & installed bloatware)
 #   2. UI Cleanup                (Taskbar + Start Menu + File Explorer)
 #   3. Notifications & Suggestions
 #   4. AI Removal                (Copilot, Recall, Edge/Chrome/Brave/Firefox/Office AI)
+#   5. Gaming Overlay Fix        (ms-gamingoverlay popup suppression)
 #
 # Installability is preserved: Microsoft Store, winget/App Installer, VCLibs,
 # UI.Xaml, .NET Native Framework/Runtime, WebView2, WindowsAppRuntime,
@@ -19,7 +20,7 @@
 #   • Hide All Apps launcher — https://github.com/rayraylalonde-sys/Hide-All-Apps_Windows-_11
 # =============================================================================
 
-$script:TotalSteps  = 4
+$script:TotalSteps  = 5
 $script:CurrentStep = 0
 $script:ScriptStart = Get-Date
 
@@ -370,6 +371,51 @@ function Write-ErrorSummary {
 }
 
 # =============================================================================
+# GAMING OVERLAY HELPERS  (ms-gamingoverlay popup suppression)
+# -----------------------------------------------------------------------------
+# Method 1 — Disable Game DVR (root cause: Windows still calls the overlay API
+#            even when Xbox Game Bar is uninstalled).
+# Method 2 — Remove the ms-gamingoverlay protocol handler (plus ms-gamebar /
+#            ms-gamestore) so Windows cannot launch the overlay at all.
+# =============================================================================
+
+function Disable-GameDVR {
+    # Method 1 — registry DWORDs
+    Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'AppCaptureEnabled' -Value 0
+    Set-RegDword -Path 'HKCU:\System\GameConfigStore'                            -Name 'GameDVR_Enabled'   -Value 0
+
+    # Belt-and-suspenders: the per-user policy path too
+    Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'HistoricalCaptureEnabled' -Value 0
+    Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR'       -Name 'AllowGameDVR'          -Value 0
+
+    Write-ResultOK "Game DVR disabled (AppCaptureEnabled=0, GameDVR_Enabled=0)"
+}
+
+function Remove-GamingOverlayProtocol {
+    # Method 2 — remove protocol association so ms-gamingoverlay cannot be invoked
+    $overlayProtocols = @(
+        'Registry::HKEY_CLASSES_ROOT\ms-gamingoverlay',
+        'Registry::HKEY_CLASSES_ROOT\ms-gamebar',
+        'Registry::HKEY_CLASSES_ROOT\ms-gamestore',
+        'Registry::HKEY_CLASSES_ROOT\ms-gamebaroverlay',
+        'Registry::HKEY_CLASSES_ROOT\ms-gamingoverlay\shell\open\command',
+        'Registry::HKEY_CLASSES_ROOT\ms-gamebar\shell\open\command'
+    )
+    $removed = 0
+    foreach ($proto in $overlayProtocols) {
+        if (Test-Path $proto) {
+            try {
+                Remove-Item -Path $proto -Recurse -Force -ErrorAction Stop
+                $removed++
+            } catch {
+                Add-ErrLog "Overlay protocol($proto) : $($_.Exception.Message)"
+            }
+        }
+    }
+    Write-ResultOK "Removed $removed gaming-overlay protocol key(s) from HKCR"
+}
+
+# =============================================================================
 # INTRO
 # =============================================================================
 Reset-AllProgress
@@ -383,6 +429,7 @@ Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
     "  02   UI Cleanup               →  Taskbar + Start Menu + File Explorer + folder/context tweaks"
     "  03   Notifications & Suggestions →  banners, lock screen, tips, search, telemetry"
     "  04   AI Removal               →  Copilot, Recall, Edge/Chrome/Brave/Firefox/Office AI"
+    "  05   Gaming Overlay Fix       →  disable Game DVR + remove ms-gamingoverlay protocol"
 ) -AccentColor $script:Color.WARN
 
 Write-Panel -Title "CREDITS" -Body @(
@@ -411,7 +458,7 @@ Write-Host ""
 $script:CurrentStep = 1
 Initialize-ErrorLog
 Write-OverallProgress -Status "AppX Package Removal" -SubPercent 0
-Write-StepBanner -Step 1 -Total 4 -Title "AppX Package Removal"
+Write-StepBanner -Step 1 -Total 5 -Title "AppX Package Removal"
 
 Write-ResultInfo "Preserving Store, winget, VCLibs, UI.Xaml, .NET Native, WebView2, WindowsAppRuntime."
 
@@ -555,7 +602,7 @@ Write-ResultOK "AppX Package Removal"
 $script:CurrentStep = 2
 Initialize-ErrorLog
 Write-OverallProgress -Status "UI Cleanup" -SubPercent 0
-Write-StepBanner -Step 2 -Total 4 -Title "UI Cleanup"
+Write-StepBanner -Step 2 -Total 5 -Title "UI Cleanup"
 
 # ---------- 2a. Taskbar ----------
 Write-SubProgress -Activity "UI Cleanup" -Status "Taskbar: badges & notifications..." -PercentComplete 5
@@ -617,10 +664,6 @@ Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Exp
 Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoStartMenuMorePrograms' -Value 1
 
 # ---------- All Programs launcher shortcut ----------
-# When All Apps is hidden, users can still access their apps via a
-# "All Programs" shortcut that opens shell:AppsFolder. This is placed on the
-# Desktop and also copied into the Start Menu Programs folder so it can be
-# found via Start search and pinned to Start.
 Write-SubProgress -Activity "UI Cleanup" -Status "Start: creating 'All Programs' launcher shortcut..." -PercentComplete 49
 try {
     $desktopPath       = [Environment]::GetFolderPath("Desktop")
@@ -809,7 +852,7 @@ Write-ResultOK "UI Cleanup"
 $script:CurrentStep = 3
 Initialize-ErrorLog
 Write-OverallProgress -Status "Notifications & Suggestions" -SubPercent 0
-Write-StepBanner -Step 3 -Total 4 -Title "Notifications & Suggestions"
+Write-StepBanner -Step 3 -Total 5 -Title "Notifications & Suggestions"
 
 Write-SubProgress -Activity "Notifications" -Status "Disabling notification banners..." -PercentComplete 10
 Set-RegDword -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -Name 'ToastEnabled' -Value 0
@@ -880,7 +923,7 @@ Write-ResultOK "Notifications & Suggestions"
 $script:CurrentStep = 4
 Initialize-ErrorLog
 Write-OverallProgress -Status "AI Removal" -SubPercent 0
-Write-StepBanner -Step 4 -Total 4 -Title "AI Removal"
+Write-StepBanner -Step 4 -Total 5 -Title "AI Removal"
 Write-ResultInfo "AI section inspired by https://github.com/marcostolosa"
 
 # -----------------------------------------------------------------------------
@@ -1251,6 +1294,50 @@ Write-OverallProgress -Status "AI Removal complete" -SubPercent 100
 Write-ResultOK "AI Removal"
 
 # =============================================================================
+# STEP 5 — GAMING OVERLAY FIX (ms-gamingoverlay popup suppression)
+# -----------------------------------------------------------------------------
+# Method 1 — Disable Game DVR (root cause: Windows still tries to call the
+#            overlay API even when Xbox Game Bar is uninstalled).
+# Method 2 — Remove the ms-gamingoverlay protocol handler so Windows cannot
+#            launch the overlay at all (also removes ms-gamebar / ms-gamestore).
+# =============================================================================
+$script:CurrentStep = 5
+Initialize-ErrorLog
+Write-OverallProgress -Status "Gaming Overlay Fix" -SubPercent 0
+Write-StepBanner -Step 5 -Total 5 -Title "Gaming Overlay Fix"
+Write-ResultInfo "Suppressing the ms-gamingoverlay popup (Method 1 + Method 2)."
+
+# ---------- 5a. Method 1 — Disable Game DVR ----------
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Method 1 — Disabling Game DVR..." -PercentComplete 20
+Disable-GameDVR
+
+# ---------- 5b. Method 2 — Remove ms-gamingoverlay protocol ----------
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Method 2 — Removing ms-gamingoverlay protocol..." -PercentComplete 50
+Remove-GamingOverlayProtocol
+
+# ---------- 5c. Optional: remove Xbox Game Bar package if still present ----------
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Cleaning up Xbox Game Bar package (if present)..." -PercentComplete 75
+try {
+    Get-AppxPackage -Name 'Microsoft.XboxGamingOverlay' -AllUsers -ErrorAction SilentlyContinue |
+        Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue 2>$null
+    Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
+        Where-Object { $_.PackageName -like '*XboxGamingOverlay*' } |
+        ForEach-Object {
+            try { Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction Stop | Out-Null }
+            catch { Add-ErrLog "Provisioned XboxGamingOverlay: $($_.Exception.Message)" }
+        }
+    Write-ResultOK "Xbox Game Bar package cleanup complete (if it was present)"
+} catch {
+    Add-ErrLog "XboxGamingOverlay cleanup: $($_.Exception.Message)"
+}
+
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Gaming Overlay Fix finishing..." -PercentComplete 100
+Write-ErrorSummary
+Complete-SubProgress -Activity "Gaming Overlay Fix"
+Write-OverallProgress -Status "Gaming Overlay Fix complete" -SubPercent 100
+Write-ResultOK "Gaming Overlay Fix"
+
+# =============================================================================
 # FINAL SUMMARY
 # =============================================================================
 Reset-AllProgress
@@ -1308,6 +1395,7 @@ Write-SummaryRow -Number "01" -Name "AppX Package Removal"     -Status "OK" -Wid
 Write-SummaryRow -Number "02" -Name "UI Cleanup"               -Status "OK" -Width $innerW
 Write-SummaryRow -Number "03" -Name "Notifications & Suggest." -Status "OK" -Width $innerW
 Write-SummaryRow -Number "04" -Name "AI Removal"               -Status "OK" -Width $innerW
+Write-SummaryRow -Number "05" -Name "Gaming Overlay Fix"       -Status "OK" -Width $innerW
 
 Write-Host ($indent + "│" + (" " * $innerW) + "│") -ForegroundColor DarkCyan
 
