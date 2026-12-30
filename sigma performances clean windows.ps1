@@ -373,46 +373,177 @@ function Write-ErrorSummary {
 # =============================================================================
 # GAMING OVERLAY HELPERS  (ms-gamingoverlay popup suppression)
 # -----------------------------------------------------------------------------
-# Method 1 — Disable Game DVR (root cause: Windows still calls the overlay API
-#            even when Xbox Game Bar is uninstalled).
-# Method 2 — Remove the ms-gamingoverlay protocol handler (plus ms-gamebar /
-#            ms-gamestore) so Windows cannot launch the overlay at all.
+# Root cause of the popup:
+#   Windows invokes the ms-gamingoverlay:// protocol even when Xbox Game Bar
+#   has been uninstalled. If the protocol key is MISSING, Windows shows
+#   "You'll need a new app to open this ms-gamingoverlay".
+#
+# Fix (5 layers, belt-and-suspenders):
+#   1. Disable Game DVR (per-user + machine + policy)   -> stop the call
+#   2. Redirect overlay protocols to a silent no-op     -> swallow the call
+#   3. Remove Game Bar / Xbox overlay packages          -> delete the app
+#   4. Disable Game Bar scheduled tasks                 -> stop background triggers
+#   5. Kill Game Bar processes + disable its services   -> stop live triggers
 # =============================================================================
 
 function Disable-GameDVR {
-    # Method 1 — registry DWORDs
-    Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'AppCaptureEnabled' -Value 0
-    Set-RegDword -Path 'HKCU:\System\GameConfigStore'                            -Name 'GameDVR_Enabled'   -Value 0
-
-    # Belt-and-suspenders: the per-user policy path too
+    # --- Per-user Game DVR settings ---
+    Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'AppCaptureEnabled'        -Value 0
     Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'HistoricalCaptureEnabled' -Value 0
-    Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR'       -Name 'AllowGameDVR'          -Value 0
+    Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'AudioCaptureEnabled'      -Value 0
+    Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'CursorCaptureEnabled'     -Value 0
 
-    Write-ResultOK "Game DVR disabled (AppCaptureEnabled=0, GameDVR_Enabled=0)"
+    # --- GameConfigStore (this is what games actually check) ---
+    Set-RegDword -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_Enabled'                        -Value 0
+    Set-RegDword -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_FSEBehavior'                    -Value 2
+    Set-RegDword -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_FSEBehaviorMode'                -Value 2
+    Set-RegDword -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_HonorUserFSEBehaviorMode'       -Value 1
+    Set-RegDword -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_DXGIHonorFSEWindowsCompatible' -Value 1
+    Set-RegDword -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_EFSEFeatureFlags'               -Value 0
+    Set-RegDword -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_DSEBehavior'                    -Value 2
+
+    # --- Game Bar UI settings (stop startup panel / auto game mode) ---
+    Set-RegDword -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'AutoGameModeEnabled'       -Value 0
+    Set-RegDword -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'UseNexusForGameBarEnabled' -Value 0
+    Set-RegDword -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'ShowStartupPanel'          -Value 0
+    Set-RegDword -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'AllowAutoGameMode'         -Value 0
+
+    # --- Machine-wide + policy ---
+    Set-RegDword -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR' -Value 0
+    Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\PolicyManager\default\ApplicationManagement\AllowGameDVR' -Name 'value' -Value 0
+    Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'AppCaptureEnabled'        -Value 0
+    Set-RegDword -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR' -Name 'HistoricalCaptureEnabled' -Value 0
+
+    # --- App-level capture policy ---
+    Set-RegDword -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR\AppCaptureEnabled' -Name 'AppCaptureEnabled' -Value 0
+
+    Write-ResultOK "Game DVR disabled (per-user + machine-wide + policy)"
 }
 
-function Remove-GamingOverlayProtocol {
-    # Method 2 — remove protocol association so ms-gamingoverlay cannot be invoked
-    $overlayProtocols = @(
-        'Registry::HKEY_CLASSES_ROOT\ms-gamingoverlay',
-        'Registry::HKEY_CLASSES_ROOT\ms-gamebar',
-        'Registry::HKEY_CLASSES_ROOT\ms-gamestore',
-        'Registry::HKEY_CLASSES_ROOT\ms-gamebaroverlay',
-        'Registry::HKEY_CLASSES_ROOT\ms-gamingoverlay\shell\open\command',
-        'Registry::HKEY_CLASSES_ROOT\ms-gamebar\shell\open\command'
+function Set-OverlayProtocolNoop {
+    # Redirect ms-gamingoverlay:// and friends to a silent no-op so Windows
+    # never shows the "You'll need a new app" popup.
+    #
+    # IMPORTANT: We do NOT delete the protocol keys. If the key is missing,
+    # Windows still shows the popup ("no app associated"). If the key exists
+    # and shell\open\command points to a valid exe that silently exits, no
+    # popup appears.
+    #
+    # No-op target: %SystemRoot%\System32\rundll32.exe (no args → exits silently)
+    $noop = "$env:SystemRoot\System32\rundll32.exe"
+
+    $protocols = @(
+        @{ Key = 'Registry::HKEY_CLASSES_ROOT\ms-gamingoverlay';  Name = 'ms-gamingoverlay'  },
+        @{ Key = 'Registry::HKEY_CLASSES_ROOT\ms-gamebar';        Name = 'ms-gamebar'        },
+        @{ Key = 'Registry::HKEY_CLASSES_ROOT\ms-gamebaroverlay'; Name = 'ms-gamebaroverlay' },
+        @{ Key = 'Registry::HKEY_CLASSES_ROOT\ms-gamestore';      Name = 'ms-gamestore'      },
+        @{ Key = 'Registry::HKEY_CLASSES_ROOT\ms-gameinput';      Name = 'ms-gameinput'      }
     )
+
+    $fixed = 0
+    foreach ($p in $protocols) {
+        $key = $p.Key
+        try {
+            if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+            Set-RegString -Path $key -Name '(default)'    -Value "URL:$($p.Name)"
+            Set-RegString -Path $key -Name 'URL Protocol' -Value ''
+
+            $cmdKey = Join-Path $key 'shell\open\command'
+            if (-not (Test-Path $cmdKey)) { New-Item -Path $cmdKey -Force | Out-Null }
+            Set-RegString -Path $cmdKey -Name '(default)' -Value "`"$noop`""
+            $fixed++
+        } catch {
+            Add-ErrLog "Overlay protocol noop ($key): $($_.Exception.Message)"
+        }
+    }
+
+    Write-ResultOK "Redirected $fixed overlay protocol(s) to silent no-op (popup suppressed)"
+}
+
+function Remove-GameBarPackages {
+    $gameBarPackages = @(
+        'Microsoft.XboxGamingOverlay',      # Xbox Game Bar proper
+        'Microsoft.XboxGameOverlay',        # legacy Game Bar
+        'Microsoft.Xbox.TCUI',              # Xbox UI bridge
+        'Microsoft.XboxSpeechToTextOverlay' # Xbox speech overlay
+    )
+
     $removed = 0
-    foreach ($proto in $overlayProtocols) {
-        if (Test-Path $proto) {
+    foreach ($name in $gameBarPackages) {
+        Get-AppxPackage -Name $name -AllUsers -ErrorAction SilentlyContinue | ForEach-Object {
             try {
-                Remove-Item -Path $proto -Recurse -Force -ErrorAction Stop
+                Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
                 $removed++
             } catch {
-                Add-ErrLog "Overlay protocol($proto) : $($_.Exception.Message)"
+                Add-ErrLog "Installed($name): $($_.Exception.Message)"
+            }
+        }
+        Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -eq $name -or $_.PackageName -like "$name*" } |
+            ForEach-Object {
+                try {
+                    Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction Stop | Out-Null
+                    $removed++
+                } catch {
+                    Add-ErrLog "Provisioned($name): $($_.Exception.Message)"
+                }
+            }
+    }
+    Write-ResultOK "Removed $removed Game Bar / Xbox overlay package(s)"
+}
+
+function Disable-GameBarTasks {
+    $paths = @(
+        '\Microsoft\Windows\GameBar',
+        '\Microsoft\Windows\Xbox',
+        '\Microsoft\Windows\Gaming',
+        '\Microsoft\Windows\WindowsGameBar'
+    )
+    $disabled = 0
+    foreach ($path in $paths) {
+        Get-ScheduledTask -TaskPath $path -ErrorAction SilentlyContinue | ForEach-Object {
+            try {
+                Disable-ScheduledTask -TaskName $_.TaskName -TaskPath $_.TaskPath -ErrorAction Stop | Out-Null
+                $disabled++
+            } catch {
+                Add-ErrLog "Task($($_.TaskPath)$($_.TaskName)): $($_.Exception.Message)"
             }
         }
     }
-    Write-ResultOK "Removed $removed gaming-overlay protocol key(s) from HKCR"
+    # Belt-and-suspenders: disable any task whose name mentions GameBar / overlay
+    Get-ScheduledTask -ErrorAction SilentlyContinue |
+        Where-Object { $_.TaskName -match 'GameBar|GamingOverlay|XboxGaming' } |
+        ForEach-Object {
+            try {
+                Disable-ScheduledTask -TaskName $_.TaskName -TaskPath $_.TaskPath -ErrorAction Stop | Out-Null
+                $disabled++
+            } catch { }
+        }
+    Write-ResultOK "Disabled $disabled Game Bar scheduled task(s)"
+}
+
+function Stop-GameBarProcesses {
+    Stop-ProcessByName -Names @(
+        'GameBar', 'GameBarPresenceWriter', 'GameBarFTServer',
+        'XboxGameBarWidgets', 'XboxGameBar', 'GameBarEditor',
+        'GameBarElevatedService'
+    )
+    Write-ResultOK "Terminated running Game Bar processes"
+}
+
+function Disable-GameBarServices {
+    # Only Game Bar / overlay services — Xbox Live controller services
+    # (XblAuthManager, XblGameSave, XboxGipSvc, XboxNetApiSvc) are intentionally
+    # NOT touched so controllers keep working.
+    $svcs = @(
+        'GameBarElevatedService',
+        'XboxGamingOverlayService'
+    )
+    foreach ($s in $svcs) {
+        $ok = Stop-AndDisableService -Name $s
+        if ($ok) { Write-ResultInfo "Disabled service: $s" }
+    }
+    Write-ResultOK "Game Bar services disabled"
 }
 
 # =============================================================================
@@ -429,7 +560,7 @@ Write-Panel -Title "THIS SCRIPT APPLIES" -Body @(
     "  02   UI Cleanup               →  Taskbar + Start Menu + File Explorer + folder/context tweaks"
     "  03   Notifications & Suggestions →  banners, lock screen, tips, search, telemetry"
     "  04   AI Removal               →  Copilot, Recall, Edge/Chrome/Brave/Firefox/Office AI"
-    "  05   Gaming Overlay Fix       →  disable Game DVR + remove ms-gamingoverlay protocol"
+    "  05   Gaming Overlay Fix       →  disable Game DVR + redirect ms-gamingoverlay to no-op"
 ) -AccentColor $script:Color.WARN
 
 Write-Panel -Title "CREDITS" -Body @(
@@ -1296,40 +1427,39 @@ Write-ResultOK "AI Removal"
 # =============================================================================
 # STEP 5 — GAMING OVERLAY FIX (ms-gamingoverlay popup suppression)
 # -----------------------------------------------------------------------------
-# Method 1 — Disable Game DVR (root cause: Windows still tries to call the
-#            overlay API even when Xbox Game Bar is uninstalled).
-# Method 2 — Remove the ms-gamingoverlay protocol handler so Windows cannot
-#            launch the overlay at all (also removes ms-gamebar / ms-gamestore).
+# 5 layers:
+#   1. Disable Game DVR (per-user + machine + policy)
+#   2. Redirect overlay protocols to a silent no-op (rundll32.exe)
+#   3. Remove Game Bar / Xbox overlay packages
+#   4. Disable Game Bar scheduled tasks
+#   5. Kill Game Bar processes + disable its services
 # =============================================================================
 $script:CurrentStep = 5
 Initialize-ErrorLog
 Write-OverallProgress -Status "Gaming Overlay Fix" -SubPercent 0
 Write-StepBanner -Step 5 -Total 5 -Title "Gaming Overlay Fix"
-Write-ResultInfo "Suppressing the ms-gamingoverlay popup (Method 1 + Method 2)."
+Write-ResultInfo "Applying 5-layer suppression for ms-gamingoverlay popups."
 
-# ---------- 5a. Method 1 — Disable Game DVR ----------
-Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Method 1 — Disabling Game DVR..." -PercentComplete 20
+# ---------- 5a. Layer 1 — Disable Game DVR ----------
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Layer 1/5 — Disabling Game DVR..." -PercentComplete 15
 Disable-GameDVR
 
-# ---------- 5b. Method 2 — Remove ms-gamingoverlay protocol ----------
-Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Method 2 — Removing ms-gamingoverlay protocol..." -PercentComplete 50
-Remove-GamingOverlayProtocol
+# ---------- 5b. Layer 2 — Redirect protocols to no-op ----------
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Layer 2/5 — Redirecting overlay protocols to silent no-op..." -PercentComplete 30
+Set-OverlayProtocolNoop
 
-# ---------- 5c. Optional: remove Xbox Game Bar package if still present ----------
-Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Cleaning up Xbox Game Bar package (if present)..." -PercentComplete 75
-try {
-    Get-AppxPackage -Name 'Microsoft.XboxGamingOverlay' -AllUsers -ErrorAction SilentlyContinue |
-        Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue 2>$null
-    Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
-        Where-Object { $_.PackageName -like '*XboxGamingOverlay*' } |
-        ForEach-Object {
-            try { Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction Stop | Out-Null }
-            catch { Add-ErrLog "Provisioned XboxGamingOverlay: $($_.Exception.Message)" }
-        }
-    Write-ResultOK "Xbox Game Bar package cleanup complete (if it was present)"
-} catch {
-    Add-ErrLog "XboxGamingOverlay cleanup: $($_.Exception.Message)"
-}
+# ---------- 5c. Layer 3 — Remove Game Bar / overlay packages ----------
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Layer 3/5 — Removing Game Bar / overlay packages..." -PercentComplete 50
+Remove-GameBarPackages
+
+# ---------- 5d. Layer 4 — Disable Game Bar scheduled tasks ----------
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Layer 4/5 — Disabling Game Bar scheduled tasks..." -PercentComplete 70
+Disable-GameBarTasks
+
+# ---------- 5e. Layer 5 — Kill processes & disable services ----------
+Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Layer 5/5 — Killing processes & disabling services..." -PercentComplete 90
+Stop-GameBarProcesses
+Disable-GameBarServices
 
 Write-SubProgress -Activity "Gaming Overlay Fix" -Status "Gaming Overlay Fix finishing..." -PercentComplete 100
 Write-ErrorSummary
